@@ -112,8 +112,8 @@ namespace OInf::Widget
 
     void Show() { if (Available() && g_enabled) g_api->Show(g_view); }
     void Hide() { if (Available()) g_api->Hide(g_view); }
-    void ShowAll() { Call("showAllActors"); }
-    void HideAll() { Call("hideAllActors"); }
+    void ShowAll() { Show(); Call("showAllActors"); }
+    void HideAll() { Show(); Call("hideAllActors"); }
     void ResetPosition() { Call("resetWidgetPosition"); }
 
     void Update(const WidgetSnapshot& snapshot)
