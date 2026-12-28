@@ -12,6 +12,7 @@ Native SKSE plugin rewrite of **OInflation** for **Skyrim SE/AE**, designed arou
   - **Smart Button Visibility**: The add button hides automatically once all 26 sliders are present and reappears if any are removed.
   - **Global OviBody Slider (0–500%)**: Sets the `Max size` for all 26 OviBody sliders at once.
   - **Bulk Remove Button**: Removes all OviBody sliders without affecting other female or male morphs.
+- **PrismaUI Inflation HUD (optional)**: Native C++/SKSE integration; no iWant Widgets Papyrus consumer scripts, ESP, or Papyrus compilation. Displays actor names, FormIDs, fill percentage, and inflation/deflation phase. Supports multiple actors, per-actor visibility, compact mode, percentage toggle, scaling, draggable position, and fade transitions. HUD data is read from Engine snapshots; it does not poll SLIF NG.
 - **Progressive Deflation & Sync**: Configurable deflation duration starting after a scene ends, smooth transitions via SLIF NG, and synchronization with real SLIF NG values.
 - **Optional Integrations**:
   - **Lacrima**
@@ -27,7 +28,7 @@ Native SKSE plugin rewrite of **OInflation** for **Skyrim SE/AE**, designed arou
 - SLIF NG (Inflation Framework NG)
 - SKSE Menu Framework
 
-**Optional:** Lacrima, Lactis, PPA.
+**Optional:** PrismaUI (for the HUD), Lacrima, Lactis, PPA.
 
 ## Building (ClibDT / xmake)
 
@@ -35,8 +36,11 @@ Native SKSE plugin rewrite of **OInflation** for **Skyrim SE/AE**, designed arou
 2. Ensure `SKSEMenuFramework.h` is present in `src/`.
 3. Do not duplicate `SKSEPlugin_Query` or `SKSEPlugin_Version` definitions in `main.cpp` if ClibDT generates them automatically.
 4. Build with `xmake` / ClibDT.
+5. Install `Data/PrismaUI/views/OInflationNG/index.html` into the game's `Data/PrismaUI/views/OInflationNG/` path (keep the folder structure). Install PrismaUI itself to enable the HUD; without it, OInflation's core inflation system continues to work normally.
 
 ## Changelog (Latest)
+
+- Added an optional native **PrismaUI HUD** with multi-actor status cards, FormID identity, per-actor visibility controls, compact/percentage modes, scale and drag positioning. It consumes read-only snapshots from the existing Engine and never polls SLIF NG.
 
 - Reorganized threading model so all game-facing calls run on the main thread while scene indexing runs in the background.
 - Redesigned the Morphs menu in SKSE Menu Framework into a clean **two-column grid**.
