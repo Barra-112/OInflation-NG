@@ -7,7 +7,9 @@
 <style>
 :root{color-scheme:dark;--panel:rgba(13,17,24,.91);--line:rgba(255,255,255,.12);--text:#f2f5fa;--muted:#aab5c4;--accent:#d68aab;--scale:1}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font:13px/1.35 "Segoe UI",sans-serif;color:var(--text);user-select:none}
-#root{position:absolute;top:8vh;right:3vw;width:310px;max-width:92vw;transform:scale(var(--scale));transform-origin:top right;opacity:1;transition:opacity .22s ease,transform .22s ease}
+#root{position:absolute;top:8vh;right:3vw;width:310px;max-width:92vw;transform:scale(var(--scale));transform-origin:top right;opacity:0;pointer-events:none;transition:opacity .24s ease,transform .24s ease}
+#root.visible{opacity:1;pointer-events:auto}
+#root.minimized #panel{opacity:0;transform:translateY(-6px);pointer-events:none;transition:opacity .18s ease,transform .18s ease}
 #panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 35px #0008;backdrop-filter:blur(12px);overflow:hidden}
 header{display:flex;align-items:center;gap:9px;padding:10px 11px;background:#ffffff08;border-bottom:1px solid var(--line);cursor:move}
 .mark{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
@@ -66,7 +68,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:7px
   hiddenList.innerHTML=hiddenActors.length?hiddenActors.map(a=>'<div style="display:flex;justify-content:space-between;gap:8px;padding:5px;color:var(--muted)"><span>'+esc(a.name)+'</span><button data-show="'+a.id+'">Show</button></div>').join(''):'<div class="empty">No hidden characters</div>';
   if(!visible.length){list.innerHTML='<div class="empty">'+(actors.length?'All characters hidden':'Waiting for inflation activity…')+'</div>'} else list.innerHTML=visible.map(a=>'<article class="actor"><div class="top"><div class="name">'+esc(a.name)+'</div><div class="percent">'+Math.round(a.fill)+'%</div></div><div class="phase">'+esc(a.phase)+'</div><div class="track"><div class="fill" style="width:'+Math.max(0,Math.min(100,a.fill))+'%"></div></div><div class="actor-actions"><span>FormID · '+a.id.toString(16).toUpperCase()+'</span><label><input type="checkbox" data-hide="'+a.id+'"> Hide</label></div></article>').join('');
  }
- window.setActors=data=>{try{actors=(data.actors||[]).map(a=>({id:Number(a.id),name:String(a.name||'Unknown'),fill:Number(a.fill)||0,phase:String(a.phase||'')}));render()}catch(e){console.warn('OInflation HUD payload error',e)}};
+ window.setActors=data=>{try{actors=(data.actors||[]).map(a=>({id:Number(a.id),name:String(a.name||'Unknown'),fill:Number(a.fill)||0,phase:String(a.phase||'')}));root.classList.toggle('visible',actors.length>0);render()}catch(e){console.warn('OInflation HUD payload error',e)}};
  list.addEventListener('change',e=>{const id=e.target?.dataset?.hide;if(id){hidden.add(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
  hiddenList.addEventListener('click',e=>{const id=e.target?.dataset?.show;if(id){hidden.delete(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
  document.getElementById('manageHidden').onclick=()=>{hiddenList.style.display=hiddenList.style.display==='none'?'block':'none'};
