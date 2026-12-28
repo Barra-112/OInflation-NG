@@ -110,7 +110,14 @@ namespace OInf
 		// PPA is used only for its own native wash function; all other PPA effects stay in PPA.
 		bool       ppaWash{ false };              // call PPA WashActor when inflation cleanup completes
 		bool       useSlifRamp{ true };
-		float      slifGlideSeconds{ 1.0f };      // how long SLIF NG glides per step (longer = smoother, but its ramp timer runs more)           // let SLIF NG slide smoothly between values (only works if SLIF NG's incremental inflation is on)
+		float      slifGlideSeconds{ 1.0f };
+
+		// Optional PrismaUI HUD
+		bool       widgetEnabled{ true };
+		bool       widgetShowPercent{ true };
+		bool       widgetCompact{ false };
+		bool       widgetAutoShow{ true };
+		float      widgetScale{ 1.0f };      // how long SLIF NG glides per step (longer = smoother, but its ramp timer runs more)           // let SLIF NG slide smoothly between values (only works if SLIF NG's incremental inflation is on)
 
 		// what gets inflated: one list for women (and anybody who is not a man), another for men
 		std::vector<MorphSlot> slots;      // women / default: as many as the user wants
