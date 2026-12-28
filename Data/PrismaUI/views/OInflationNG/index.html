@@ -84,6 +84,10 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:7px
  drag.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;moving=true;const r=root.getBoundingClientRect();dx=e.clientX-r.left;dy=e.clientY-r.top;drag.setPointerCapture(e.pointerId)});
  drag.addEventListener('pointermove',e=>{if(!moving)return;root.style.left=Math.max(0,Math.min(innerWidth-root.offsetWidth,e.clientX-dx))+'px';root.style.top=Math.max(0,Math.min(innerHeight-40,e.clientY-dy))+'px';root.style.right='auto'});
  drag.addEventListener('pointerup',()=>{if(!moving)return;moving=false;const r=root.getBoundingClientRect();localStorage.setItem('oinf-position',JSON.stringify({x:r.left,y:r.top}))});
+ window.setWidgetConfig=config=>{if(!config)return;compact=!!config.compact;noPercent=!config.showPercent;scale=Math.min(2,Math.max(.5,Number(config.scale)||1));apply()};
+ window.showAllActors=()=>{hidden.clear();localStorage.setItem('oinf-hidden','[]');render()};
+ window.hideAllActors=()=>{actors.forEach(a=>hidden.add(a.id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()};
+ window.resetWidgetPosition=()=>{localStorage.removeItem('oinf-position');root.style.left='';root.style.top='';root.style.right='3vw';root.style.transformOrigin='top right'};
  apply();
 })();
 </script>
