@@ -7,6 +7,7 @@
 #include "Runtime.h"
 #include "Settings.h"
 #include "UI.h"
+#include "WidgetModule.h"
 
 // The menu has three practical pages: General, Morphs, and Effects.
 namespace OInf::UI
@@ -283,6 +284,38 @@ namespace OInf::UI
 			}
 		}
 
+		// ======================= WIDGET =======================
+		void __stdcall RenderWidget()
+		{
+			Settings s = Config::Copy();
+			Settings before = s;
+
+			TextWrapped("Optional PrismaUI HUD showing each inflated character and their current inflation status. These options are saved in OInflation.ini.");
+			InstalledLine(Widget::Available(), "PrismaUI HUD", "PrismaUI unavailable (install PrismaUI to use this page)");
+
+			Checkbox("Enable inflation HUD", &s.widgetEnabled);
+			Tip("Disabling this hides the PrismaUI view and stops sending HUD updates. The inflation engine keeps working normally.");
+			Checkbox("Show percentage values", &s.widgetShowPercent);
+			Checkbox("Compact mode", &s.widgetCompact);
+			Checkbox("Automatically show when a new character becomes inflated", &s.widgetAutoShow);
+			SliderFloat("HUD scale", &s.widgetScale, 0.5f, 2.0f, "%.2fx");
+
+			if (Button("Show HUD")) Widget::Show();
+			SameLine();
+			if (Button("Hide HUD")) Widget::Hide();
+			Spacing();
+			if (Button("Show all characters")) Widget::ShowAll();
+			SameLine();
+			if (Button("Hide all characters")) Widget::HideAll();
+			if (Button("Reset HUD position")) Widget::ResetPosition();
+
+			if (!(s == before)) {
+				Config::Replace(s);
+				Widget::ApplySettings(s);
+			}
+			if (!Widget::Available()) TextWrapped("PrismaUI was not detected. Install/enable PrismaUI and restart the game; no Papyrus or ESP plugin is required.");
+		}
+
 		// ======================= EFFECTS =======================
 		void __stdcall RenderEffects()
 		{
@@ -344,5 +377,6 @@ namespace OInf::UI
 		SKSEMenuFramework::AddSectionItem("General", RenderGeneral);
 		SKSEMenuFramework::AddSectionItem("Morphs", RenderMorphs);
 		SKSEMenuFramework::AddSectionItem("Effects", RenderEffects);
+		SKSEMenuFramework::AddSectionItem("Widget", RenderWidget);
 	}
 }
