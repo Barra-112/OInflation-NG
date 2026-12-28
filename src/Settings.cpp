@@ -83,6 +83,7 @@ namespace OInf::Config
 			s.lactisStartFill = ClampFinite(s.lactisStartFill, 0.0f, 100.0f, 30.0f);
 			s.lactisMaxIntensity = ClampFinite(s.lactisMaxIntensity, 0.0f, 100.0f, 70.0f);
 			s.slifGlideSeconds = ClampFinite(s.slifGlideSeconds, 0.25f, 10.0f, 1.0f);
+			s.widgetScale = ClampFinite(s.widgetScale, 0.5f, 2.0f, 1.0f);
 			s.cryStartFill = ClampFinite(s.cryStartFill, 0.0f, 100.0f, 30.0f);
 			s.cryMaxIntensity = ClampFinite(s.cryMaxIntensity, 0.0f, 100.0f, 80.0f);
 			s.crySeconds = ClampFinite(s.crySeconds, 1.0f, 600.0f, 30.0f);
@@ -143,6 +144,12 @@ namespace OInf::Config
 		o << "\n; UseSlifRamp: smooth transitions through SLIF NG (needs Incremental Inflation ON in SLIF NG)\n";
 		o << "UseSlifRamp=" << s.useSlifRamp << "\n";
 		o << "SlifGlideSeconds=" << s.slifGlideSeconds << "\n";
+		o << "\n[Widget]\n";
+		o << "Enabled=" << s.widgetEnabled << "\n";
+		o << "ShowPercent=" << s.widgetShowPercent << "\n";
+		o << "Compact=" << s.widgetCompact << "\n";
+		o << "AutoShow=" << s.widgetAutoShow << "\n";
+		o << "Scale=" << s.widgetScale << "\n";
 		o << "\n[Lists]\n; How many slots each list has. Target: 0 = slider by name, 1 = belly, 2 = breasts, 3 = butt, 4 = scrotum\n";
 		o << "WomenCount=" << s.slots.size() << "\n";
 		o << "MenCount=" << s.maleSlots.size() << "\n";
@@ -221,6 +228,11 @@ namespace OInf::Config
 		F("LactisStartFill", s.lactisStartFill);
 		F("LactisMaxIntensity", s.lactisMaxIntensity);
 		B("LactisDrip", s.lactisDrip);
+		if (auto p = get("Widget", "Enabled")) s.widgetEnabled = ToBool(*p, s.widgetEnabled);
+		if (auto p = get("Widget", "ShowPercent")) s.widgetShowPercent = ToBool(*p, s.widgetShowPercent);
+		if (auto p = get("Widget", "Compact")) s.widgetCompact = ToBool(*p, s.widgetCompact);
+		if (auto p = get("Widget", "AutoShow")) s.widgetAutoShow = ToBool(*p, s.widgetAutoShow);
+		if (auto p = get("Widget", "Scale")) s.widgetScale = ToFloat(*p, s.widgetScale);
 
 		auto readSlot = [&](const std::string& sec) {
 			MorphSlot m;  // empty unless the file says otherwise
