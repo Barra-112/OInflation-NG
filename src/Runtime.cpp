@@ -16,6 +16,7 @@
 #include "SceneData.h"
 #include "Settings.h"
 #include "UI.h"
+#include "WidgetModule.h"
 
 namespace OStimAPI
 {
@@ -519,6 +520,7 @@ namespace OInf::Runtime
 
 			PumpRawOrgasms();
 			if (g_engine.HasWork()) g_engine.Tick(g_now.load(), settings);
+			Widget::Update(g_engine.GetWidgetSnapshot(settings));
 
 			// Release only after the work is complete. The timer thread coalesces
 			// requests, so a slow frame cannot build an unbounded task queue.
@@ -728,6 +730,7 @@ namespace OInf::Runtime
 
 	void OnDataLoaded()
 	{
+		Widget::Initialize();
 		PPA::Install();
 		logger::info("OInflation: OStim {}", OStimAPI::Get() ? "found" : "NOT found (it must be OStim Standalone, recent version)");
 
