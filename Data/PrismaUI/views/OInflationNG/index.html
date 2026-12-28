@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OInflation HUD</title>
+<style>
+:root{color-scheme:dark;--panel:rgba(13,17,24,.91);--line:rgba(255,255,255,.12);--text:#f2f5fa;--muted:#aab5c4;--accent:#d68aab;--scale:1}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font:13px/1.35 "Segoe UI",sans-serif;color:var(--text);user-select:none}
+#root{position:absolute;top:8vh;right:3vw;width:310px;max-width:92vw;transform:scale(var(--scale));transform-origin:top right;opacity:1;transition:opacity .22s ease,transform .22s ease}
+#panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 35px #0008;backdrop-filter:blur(12px);overflow:hidden}
+header{display:flex;align-items:center;gap:9px;padding:10px 11px;background:#ffffff08;border-bottom:1px solid var(--line);cursor:move}
+.mark{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.heading{font-weight:700;letter-spacing:.08em;font-size:11px;flex:1}
+button{border:1px solid var(--line);background:#ffffff0b;color:var(--text);border-radius:7px;padding:4px 7px;font:inherit;cursor:pointer}
+button:hover{background:#ffffff1b}.tools{display:flex;gap:5px}
+#list{padding:7px;display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto}
+.actor{border:1px solid var(--line);background:#ffffff08;border-radius:9px;padding:9px}
+.top{display:flex;align-items:center;gap:8px}.name{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}.percent{font-variant-numeric:tabular-nums;color:#f3c4d7;font-weight:700}
+.phase{color:var(--muted);font-size:11px;margin-top:2px}
+.track{height:5px;background:#ffffff15;border-radius:8px;overflow:hidden;margin-top:8px}.fill{height:100%;width:0;background:linear-gradient(90deg,#b96e91,#efb5cb);border-radius:8px;transition:width .35s ease}
+.actor-actions{display:flex;justify-content:space-between;align-items:center;margin-top:7px;color:var(--muted);font-size:10px}
+.actor-actions label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.empty{padding:18px 12px;text-align:center;color:var(--muted)}
+footer{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-top:1px solid var(--line);color:var(--muted);font-size:10px}
+#restore{display:none;position:absolute;right:3vw;top:8vh;border:1px solid var(--line);border-radius:20px;padding:8px 12px;background:var(--panel);box-shadow:0 5px 20px #0007;cursor:pointer}
+#root.minimized #panel{display:none}#root.minimized #restore{display:block}
+#root.compact .actor-actions,#root.compact .phase{display:none}#root.compact .actor{padding:7px}
+#root.no-percent .percent{display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="root">
+ <section id="panel">
+  <header id="drag">
+   <span class="mark"></span><span class="heading">OINFLATION <span style="color:var(--muted);font-weight:400">/ STATUS</span></span>
+   <div class="tools">
+    <button id="compact" title="Compact view">▤</button>
+    <button id="percent" title="Show or hide percentages">%</button>
+    <button id="smaller" title="Smaller">−</button>
+    <button id="larger" title="Larger">＋</button>
+    <button id="minimize" title="Minimize">—</button>
+   </div>
+  </header>
+  <div id="list"><div class="empty">Waiting for inflation activity…</div></div>
+  <footer><span id="count">0 characters</span><button id="all">Show all</button></footer>
+ </section>
+ <button id="restore">◉ OInflation · Show HUD</button>
+</div>
+<script>
+(()=> {
+ const root=document.getElementById('root'), list=document.getElementById('list');
+ const hidden=new Set(JSON.parse(localStorage.getItem('oinf-hidden')||'[]'));
+ let actors=[], compact=localStorage.getItem('oinf-compact')==='1', noPercent=localStorage.getItem('oinf-percent')==='0';
+ let scale=Math.min(1.25,Math.max(.75,Number(localStorage.getItem('oinf-scale')||1)));
+ const saved=JSON.parse(localStorage.getItem('oinf-position')||'null');
+ if(saved){root.style.left=saved.x+'px';root.style.top=saved.y+'px';root.style.right='auto'}
+ function apply(){root.classList.toggle('compact',compact);root.classList.toggle('no-percent',noPercent);root.style.setProperty('--scale',scale)}
+ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+ function render(){
+  const visible=actors.filter(a=>!hidden.has(a.id));
+  document.getElementById('count').textContent=visible.length+' / '+actors.length+' characters';
+  if(!visible.length){list.innerHTML='<div class="empty">'+(actors.length?'All characters hidden':'Waiting for inflation activity…')+'</div>';return}
+  list.innerHTML=visible.map(a=>'<article class="actor"><div class="top"><div class="name">'+esc(a.name)+'</div><div class="percent">'+Math.round(a.fill)+'%</div></div><div class="phase">'+esc(a.phase)+'</div><div class="track"><div class="fill" style="width:'+Math.max(0,Math.min(100,a.fill))+'%"></div></div><div class="actor-actions"><span>FormID · '+a.id.toString(16).toUpperCase()+'</span><label><input type="checkbox" data-hide="'+a.id+'"> Hide</label></div></article>').join('');
+ }
+ window.setActors=data=>{try{actors=(data.actors||[]).map(a=>({id:Number(a.id),name:String(a.name||'Unknown'),fill:Number(a.fill)||0,phase:String(a.phase||'')}));render()}catch(e){console.warn('OInflation HUD payload error',e)}};
+ list.addEventListener('change',e=>{const id=e.target?.dataset?.hide;if(id){hidden.add(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
+ document.getElementById('all').onclick=()=>{hidden.clear();localStorage.setItem('oinf-hidden','[]');render()};
+ document.getElementById('compact').onclick=()=>{compact=!compact;localStorage.setItem('oinf-compact',compact?'1':'0');apply()};
+ document.getElementById('percent').onclick=()=>{noPercent=!noPercent;localStorage.setItem('oinf-percent',noPercent?'0':'1');apply()};
+ document.getElementById('smaller').onclick=()=>{scale=Math.max(.75,scale-.1);localStorage.setItem('oinf-scale',scale);apply()};
+ document.getElementById('larger').onclick=()=>{scale=Math.min(1.25,scale+.1);localStorage.setItem('oinf-scale',scale);apply()};
+ document.getElementById('minimize').onclick=()=>root.classList.add('minimized');
+ document.getElementById('restore').onclick=()=>root.classList.remove('minimized');
+ const drag=document.getElementById('drag');let moving=false,dx=0,dy=0;
+ drag.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;moving=true;const r=root.getBoundingClientRect();dx=e.clientX-r.left;dy=e.clientY-r.top;drag.setPointerCapture(e.pointerId)});
+ drag.addEventListener('pointermove',e=>{if(!moving)return;root.style.left=Math.max(0,Math.min(innerWidth-root.offsetWidth,e.clientX-dx))+'px';root.style.top=Math.max(0,Math.min(innerHeight-40,e.clientY-dy))+'px';root.style.right='auto'});
+ drag.addEventListener('pointerup',()=>{if(!moving)return;moving=false;const r=root.getBoundingClientRect();localStorage.setItem('oinf-position',JSON.stringify({x:r.left,y:r.top}))});
+ apply();
+})();
+</script>
+</body>
+</html>
