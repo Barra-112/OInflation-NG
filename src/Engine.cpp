@@ -539,10 +539,10 @@ namespace OInf
 			actor.actorID = id;
 			actor.fillPercent = std::clamp(sum / static_cast<float>(count), 0.0f, 1.0f) * 100.0f;
 			switch (state.phase) {
-			case Phase::InScene: actor.phase = "Inflating"; break;
-			case Phase::Idle: actor.phase = "Stable"; break;
-			case Phase::Hold: actor.phase = "Holding"; break;
-			case Phase::Deflate: actor.phase = "Deflating"; break;
+			case Engine::Phase::InScene: actor.phase = "Inflating"; break;
+			case Engine::Phase::Idle: actor.phase = "Stable"; break;
+			case Engine::Phase::Hold: actor.phase = "Holding"; break;
+			case Engine::Phase::Deflate: actor.phase = "Deflating"; break;
 			}
 			snapshot.actors.push_back(std::move(actor));
 		}
