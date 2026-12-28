@@ -60,6 +60,20 @@ namespace OInf
 		std::vector<bool>          actorIsFemale;  // same order; missing = treated as female
 	};
 
+
+	struct WidgetActorData
+	{
+		std::uint32_t actorID{ 0 };
+		float fillPercent{ 0.0f }; // average of active morph slots, normalized to their configured maxima
+		std::string phase;
+	};
+
+	struct WidgetSnapshot
+	{
+		std::uint64_t revision{ 0 };
+		std::vector<WidgetActorData> actors;
+	};
+
 	struct SavedActor
 	{
 		std::uint32_t                 actorID{ 0 };
