@@ -5,6 +5,7 @@
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace OInf::Widget
@@ -14,7 +15,6 @@ namespace OInf::Widget
         PRISMA_UI_API::IVPrismaUI1* g_api = nullptr;
         PrismaView g_view = 0;
         bool g_domReady = false;
-        bool g_hasSnapshot = false;
         std::string g_lastPayload;
         std::unordered_map<std::uint32_t, float> g_lastValues;
 
@@ -75,13 +75,14 @@ namespace OInf::Widget
             logger::info("OInflation: PrismaUI not found; inflation HUD disabled");
             return;
         }
-        g_view = g_api->CreateView("PrismaUI/views/OInflationNG/index.html", OnDomReady);
+        g_view = g_api->CreateView("OInflationNG/index.html", OnDomReady);
         if (!g_view) {
             logger::warn("OInflation: PrismaUI could not create the inflation HUD view");
             g_api = nullptr;
             return;
         }
         g_api->SetOrder(g_view, 100);
+        g_api->Hide(g_view); // HUD stays hidden until the first new inflation event
         logger::info("OInflation: PrismaUI HUD initialized");
     }
 
