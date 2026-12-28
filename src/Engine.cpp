@@ -517,6 +517,38 @@ namespace OInf
 
 	}
 
+
+	WidgetSnapshot Engine::GetWidgetSnapshot(const Settings& settings) const
+	{
+		WidgetSnapshot snapshot;
+		std::lock_guard lk(_mutex);
+		snapshot.actors.reserve(_actors.size());
+		for (const auto& [id, state] : _actors) {
+			const auto& slots = settings.SlotsFor(state.male);
+			float sum = 0.0f;
+			std::size_t count = 0;
+			for (std::size_t i = 0; i < slots.size() && i < state.values.size(); ++i) {
+				if (!slots[i].Active()) continue;
+				const float maximum = slots[i].maxSize / 100.0f;
+				if (maximum <= 0.0f) continue;
+				sum += std::clamp(state.values[i] / maximum, 0.0f, 1.0f);
+				++count;
+			}
+			if (count == 0) continue;
+			WidgetActorData actor;
+			actor.actorID = id;
+			actor.fillPercent = std::clamp(sum / static_cast<float>(count), 0.0f, 1.0f) * 100.0f;
+			switch (state.phase) {
+			case Phase::InScene: actor.phase = "Inflating"; break;
+			case Phase::Idle: actor.phase = "Stable"; break;
+			case Phase::Hold: actor.phase = "Holding"; break;
+			case Phase::Deflate: actor.phase = "Deflating"; break;
+			}
+			snapshot.actors.push_back(std::move(actor));
+		}
+		return snapshot;
+	}
+
 	void Engine::RemoveAll()
 	{
 		std::lock_guard lk(_mutex);
