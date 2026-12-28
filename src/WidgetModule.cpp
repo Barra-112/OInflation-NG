@@ -17,6 +17,7 @@ namespace OInf::Widget
         bool g_enabled = true;
         bool g_autoShow = true;
         std::string g_lastPayload;
+        std::string g_lastConfig = R"({"showPercent":true,"compact":false,"scale":1.0})";
 
         std::string EscapeJson(const char* value)
         {
@@ -25,10 +26,10 @@ namespace OInf::Widget
             for (const unsigned char c : std::string_view(value)) {
                 switch (c) {
                 case '"': out += "\\\""; break;
-                case '\\\\': out += "\\\\\\\\"; break;
-                case '\\n': out += "\\\\n"; break;
-                case '\\r': out += "\\\\r"; break;
-                case '\\t': out += "\\\\t"; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
                 default: if (c >= 0x20) out += static_cast<char>(c); break;
                 }
             }
@@ -40,7 +41,7 @@ namespace OInf::Widget
             std::ostringstream out;
             out.setf(std::ios::fixed);
             out.precision(1);
-            out << "{\\"actors\\":[";
+            out << "{\"actors\":[";
             bool first = true;
             for (const auto& entry : snapshot.actors) {
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(entry.actorID);
@@ -48,10 +49,10 @@ namespace OInf::Widget
                 const char* rawName = actor->GetName();
                 if (!first) out << ',';
                 first = false;
-                out << "{\\"id\\":" << entry.actorID
-                    << ",\\"name\\":\\"" << EscapeJson(rawName ? rawName : "Unknown")
-                    << "\\",\\"fill\\":" << std::clamp(entry.fillPercent, 0.0f, 100.0f)
-                    << ",\\"phase\\":\\"" << EscapeJson(entry.phase.c_str()) << "\\"}";
+                out << "{\"id\":" << entry.actorID
+                    << ",\"name\":\"" << EscapeJson(rawName ? rawName : "Unknown")
+                    << "\",\"fill\":" << std::clamp(entry.fillPercent, 0.0f, 100.0f)
+                    << ",\"phase\":\"" << EscapeJson(entry.phase.c_str()) << "\"}";
             }
             out << "]}";
             return out.str();
@@ -66,6 +67,7 @@ namespace OInf::Widget
         void OnDomReady(PrismaView view)
         {
             g_domReady = true;
+            Call("setWidgetConfig", g_lastConfig.c_str());
             if (!g_lastPayload.empty()) Call("setActors", g_lastPayload.c_str());
         }
     }
@@ -95,15 +97,15 @@ namespace OInf::Widget
     {
         g_enabled = settings.widgetEnabled;
         g_autoShow = settings.widgetAutoShow;
-        if (!Available()) return;
-
         std::ostringstream json;
         json.setf(std::ios::fixed);
         json.precision(2);
-        json << "{\\"showPercent\\":" << (settings.widgetShowPercent ? "true" : "false")
-             << ",\\"compact\\":" << (settings.widgetCompact ? "true" : "false")
-             << ",\\"scale\\":" << settings.widgetScale << "}";
-        Call("setWidgetConfig", json.str().c_str());
+        json << "{\"showPercent\":" << (settings.widgetShowPercent ? "true" : "false")
+             << ",\"compact\":" << (settings.widgetCompact ? "true" : "false")
+             << ",\"scale\":" << settings.widgetScale << "}";
+        g_lastConfig = json.str();
+        if (!Available()) return;
+        Call("setWidgetConfig", g_lastConfig.c_str());
         if (g_enabled) g_api->Show(g_view);
         else g_api->Hide(g_view);
     }
