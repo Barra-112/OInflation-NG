@@ -708,8 +708,9 @@ namespace OInf::Runtime
 
 	void OnPostLoad()
 	{
-		Widget::Initialize();
 		Config::Load("Data/SKSE/Plugins/OInflation.ini");
+		Widget::Initialize();
+		Widget::ApplySettings(Config::Copy());
 
 		// Is SLIF NG there?
 		const bool slifInstalled = GetModuleHandleA("BodyInflationNG.dll") != nullptr;
