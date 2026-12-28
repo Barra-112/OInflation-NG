@@ -19,10 +19,13 @@ namespace OInf::SceneData
 	// Scans the folders once (slow, call it from a background thread).
 	void BuildIndex();
 
+	// True once the background scan and scene pre-parse have completed.
+	bool IsIndexed();
+
 	// Returns every place where the actor at position "orgasmerPos" cums inside "sceneID".
 	std::vector<CumTarget> GetCumTargets(const std::string& sceneID, int orgasmerPos);
 
-	// Debug info for the log / menu
+	// Index counts for startup logging.
 	size_t SceneCount();
 	size_t ActionCount();
 }

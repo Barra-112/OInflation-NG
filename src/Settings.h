@@ -1,6 +1,5 @@
 #pragma once
 // User settings, saved in Data/SKSE/Plugins/OInflation.ini  (pure standard C++)
-#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -108,20 +107,10 @@ namespace OInf
 		float      lactisStartFill{ 30.0f };      // % filled at which the leak starts
 		float      lactisMaxIntensity{ 70.0f };   // % intensity when completely full
 		bool       lactisDrip{ true };            // a drop from both sides with every orgasm that inflates her
-		// effects that use PPA (Accurate Penetration), all optional
-		bool       ppaSizeScales{ false };        // a bigger partner inflates more
-		float      ppaRefLength{ 20.0f };         // shaft length (PPA units) that counts as "normal"
-		float      ppaSizeStrength{ 100.0f };     // % of the size difference that is applied
-		bool       ppaContextTears{ true };       // aggressive scenes: stronger tears, loving scenes: weaker
-		float      ppaAggressiveBoost{ 40.0f };   // %
-		float      ppaLovingReduction{ 40.0f };   // %
-		bool       ppaWash{ false };              // wash the cum off the skin when the body is back to normal
-		bool       bulgeEnabled{ false };         // the belly bulges while something is deep inside
-		MorphSlot  bulgeSlot{ Target::Belly, "", 40.0f, false };
-		float      bulgeStartDepth{ 50.0f };      // % of the shaft that must be inside before the bulge starts
+		// PPA is used only for its own native wash function; all other PPA effects stay in PPA.
+		bool       ppaWash{ false };              // call PPA WashActor when inflation cleanup completes
 		bool       useSlifRamp{ true };
 		float      slifGlideSeconds{ 1.0f };      // how long SLIF NG glides per step (longer = smoother, but its ramp timer runs more)           // let SLIF NG slide smoothly between values (only works if SLIF NG's incremental inflation is on)
-		bool       debugLog{ false };
 
 		// what gets inflated: one list for women (and anybody who is not a man), another for men
 		std::vector<MorphSlot> slots;      // women / default: as many as the user wants
@@ -164,7 +153,5 @@ namespace OInf
 		// text helpers (exposed so they can be tested)
 		std::string ToIni(const Settings& s);
 		Settings    FromIni(const std::string& text);
-		// Changes every time the settings change: lets other threads skip copying them when nothing happened
-		std::uint32_t Version();
 	}
 }

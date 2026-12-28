@@ -1,12 +1,15 @@
 #include "PCH.h"
 
 #include <condition_variable>
-#include <cstdio>
+#include <cmath>
+#include <limits>
+#include <stop_token>
+#include <string_view>
+#include <type_traits>
 
 #include <windows.h>  // after CommonLib
 
 #include "OStimAPI.h"
-#include "Perf.h"
 #include "PPA.h"
 #include "SLIFNG_API.h"
 #include "Runtime.h"
@@ -18,17 +21,16 @@ namespace OStimAPI
 {
 	IThreadInterface* Get()
 	{
-		static IThreadInterface* api = nullptr;
-		static bool              tried = false;
-		if (!tried) {
-			tried = true;
+		// Function-local static initialization is serialized by the C++ runtime.
+		// The old pointer + bool pair was a data race if two callers made the first query
+		// at nearly the same time.
+		static IThreadInterface* const api = []() -> IThreadInterface* {
 			HMODULE dll = GetModuleHandleA("OStim.dll");
 			if (!dll) return nullptr;
 			using Request = IThreadInterface* (*)(InterfaceVersion, const char*, Version4);
 			auto fn = reinterpret_cast<Request>(reinterpret_cast<void*>(GetProcAddress(dll, "RequestPluginAPI_Thread")));
-			if (!fn) return nullptr;
-			api = fn(InterfaceVersion::V1, "OInflation", Version4{ { 1, 0, 0, 0 } });
-		}
+			return fn ? fn(InterfaceVersion::V1, "OInflation", Version4{ { 1, 0, 0, 0 } }) : nullptr;
+		}();
 		return api;
 	}
 }
@@ -87,13 +89,26 @@ namespace OInf::Runtime
 		{
 			auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 			if (!vm || !actor) return;
-			Perf::Scope                                              perf(Perf::lactisCalls);
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
 			auto                                                     packed = RE::MakeFunctionArguments((RE::Actor*)actor, std::move(args)...);
 			vm->DispatchStaticCall("LactisNative", function, packed, callback);
 		}
 
-		constexpr const char* kBulgeModName = "OInflation Bulge";  // the temporary penetration bulge lives under its own name
+		constexpr const char* kBulgeModName = "OInflation Bulge";  // legacy save cleanup only
+
+		extern std::atomic<std::uint32_t> g_gameGeneration;
+
+		template <class F>
+		void AddMainThreadTask(F&& task)
+		{
+			const auto generation = g_gameGeneration.load();
+			if (auto* tasks = SKSE::GetTaskInterface()) {
+				tasks->AddTask([generation, fn = std::forward<F>(task)]() mutable {
+					if (generation != g_gameGeneration.load()) return;  // do not apply work from a previous save/game
+					fn();
+				});
+			}
+		}
 
 		// Sends one value to SLIF NG (main thread). Bones go through SLIF_Main.inflate, sliders through SLIF_Morph.morph.
 		void DispatchWrite(RE::BSScript::Internal::VirtualMachine* vm, RE::Actor* actor, const char* modName, const MorphWrite& m)
@@ -135,12 +150,12 @@ namespace OInf::Runtime
 
 		void DispatchUnregister(const char* modName, std::uint32_t actorID)
 		{
-			SKSE::GetTaskInterface()->AddTask([modName, actorID]() {
+			AddMainThreadTask([modName, actorID]() {
+				if (!GetModuleHandleA(SLIFNG_API::kModuleName)) return;
 				auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
 				auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 				if (!actor || !vm) return;
 				RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-				Perf::Scope perf(Perf::slifWrites);
 				auto        args = RE::MakeFunctionArguments((RE::Actor*)actor, RE::BSFixedString(modName));
 				vm->DispatchStaticCall("SLIF_Morph", "unregisterActor", args, callback);  // clears sliders AND bones of that mod name
 			});
@@ -151,12 +166,12 @@ namespace OInf::Runtime
 		public:
 			void SetMorphs(std::uint32_t actorID, const MorphValues& morphs) override
 			{
-				SKSE::GetTaskInterface()->AddTask([actorID, morphs]() {
+				AddMainThreadTask([actorID, morphs]() {
+					if (!GetModuleHandleA(SLIFNG_API::kModuleName)) return;
 					auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
 					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 					if (!actor || !vm) return;
 					for (const auto& m : morphs) {
-						Perf::Scope perf(Perf::slifWrites);
 						DispatchWrite(vm, actor, kSLIFModName, m);
 					}
 				});
@@ -164,29 +179,16 @@ namespace OInf::Runtime
 
 			void RemoveActor(std::uint32_t actorID) override { DispatchUnregister(kSLIFModName, actorID); }
 
-			void SetBulge(std::uint32_t actorID, const MorphWrite& write) override
-			{
-				SKSE::GetTaskInterface()->AddTask([actorID, write]() {
-					auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
-					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-					if (actor && vm) {
-						Perf::Scope perf(Perf::slifWrites);
-						DispatchWrite(vm, actor, kBulgeModName, write);
-					}
-				});
-			}
-
-			void ClearBulge(std::uint32_t actorID) override { DispatchUnregister(kBulgeModName, actorID); }
 
 			void Wash(std::uint32_t actorID) override
 			{
-				SKSE::GetTaskInterface()->AddTask([actorID]() { PPA::WashNow(actorID); });  // PPA wants the main thread
+				AddMainThreadTask([actorID]() { PPA::WashNow(actorID); });  // PPA wants the main thread
 			}
 
 			void Leak(std::uint32_t actorID, float intensity, float seconds) override
 			{
 				if (!LactisLoaded()) return;
-				SKSE::GetTaskInterface()->AddTask([actorID, intensity, seconds]() {  // Papyrus calls: main thread
+				AddMainThreadTask([actorID, intensity, seconds]() {  // Papyrus calls: main thread
 					CallLactis("Leak", RE::TESForm::LookupByID<RE::Actor>(actorID), (float)intensity, (float)seconds);
 				});
 			}
@@ -194,47 +196,51 @@ namespace OInf::Runtime
 			void StopLeak(std::uint32_t actorID) override
 			{
 				if (!LactisLoaded()) return;
-				SKSE::GetTaskInterface()->AddTask([actorID]() { CallLactis("StopLeak", RE::TESForm::LookupByID<RE::Actor>(actorID), false); });  // false = let it dry, do not wipe
+				AddMainThreadTask([actorID]() { CallLactis("StopLeak", RE::TESForm::LookupByID<RE::Actor>(actorID), false); });  // false = let it dry, do not wipe
 			}
 
 			void Drip(std::uint32_t actorID) override
 			{
 				if (!LactisLoaded()) return;
-				SKSE::GetTaskInterface()->AddTask([actorID]() { CallLactis("Drip", RE::TESForm::LookupByID<RE::Actor>(actorID), (std::int32_t)2); });  // 2 = both sides
+				AddMainThreadTask([actorID]() { CallLactis("Drip", RE::TESForm::LookupByID<RE::Actor>(actorID), (std::int32_t)2); });  // 2 = both sides
 			}
 
 			void Cry(std::uint32_t actorID, float intensity, float seconds, bool mascara) override
 			{
-				const auto& lacrima = Lacrima();
-				if (!lacrima.cry) return;
-				auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
-				if (!actor) return;
-				Perf::Scope perf(Perf::tearCalls);
-				if (mascara && lacrima.cryEx) lacrima.cryEx(actor, intensity, seconds, 0, 1.0f);  // Lacrima is safe to call from any thread
-				else lacrima.cry(actor, intensity, seconds);
+				AddMainThreadTask([actorID, intensity, seconds, mascara]() {
+					const auto& lacrima = Lacrima();
+					if (!lacrima.cry) return;
+					auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
+					if (!actor) return;
+					if (mascara && lacrima.cryEx) lacrima.cryEx(actor, intensity, seconds, 0, 1.0f);
+					else lacrima.cry(actor, intensity, seconds);
+				});
 			}
 
 			void StopCry(std::uint32_t actorID) override
 			{
-				const auto& lacrima = Lacrima();
-				if (!lacrima.stop) return;
-				if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID)) lacrima.stop(actor, false);  // the tears on the face dry up by themselves
+				AddMainThreadTask([actorID]() {
+					const auto& lacrima = Lacrima();
+					if (!lacrima.stop) return;
+					if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID)) lacrima.stop(actor, false);
+				});
 			}
+
 		};
 
 		// SLIF NG's read interface (SLIFNG_API.h). Looked up once; it stays valid for the whole game session.
 		SLIFNG_API::IQueryInterface1* Slif()
 		{
-			static SLIFNG_API::IQueryInterface1* q = nullptr;
-			static bool                          tried = false;
-			if (!tried) {
-				tried = true;
+			// Resolve the export once. Function-local static initialization is race-free.
+			static SLIFNG_API::IQueryInterface1* const q = []() -> SLIFNG_API::IQueryInterface1* {
+				SLIFNG_API::IQueryInterface1* result = nullptr;
 				if (HMODULE dll = GetModuleHandleA(SLIFNG_API::kModuleName)) {
 					auto get = reinterpret_cast<SLIFNG_API::GetQueryInterfaceFn>(reinterpret_cast<void*>(GetProcAddress(dll, SLIFNG_API::kGetQueryInterfaceExport)));
-					if (get) q = get();
+					if (get) result = get();
 				}
-				logger::info("OInflation: SLIF NG query interface {}", q ? "found (sync with SLIF NG is on)" : "NOT found (SLIF NG 0.4.18 or newer is needed for the sync)");
-			}
+				logger::info("OInflation: SLIF NG query interface {}", result ? "found (sync with SLIF NG is on)" : "NOT found (SLIF NG 0.4.18 or newer is needed for the sync)");
+				return result;
+			}();
 			return q;
 		}
 
@@ -250,9 +256,6 @@ namespace OInf::Runtime
 
 			bool SlifAvailable() override { return Slif() != nullptr; }
 
-			bool          PartnerPenis(std::uint32_t actorID, float& length, float& girth) override { return PPA::PartnerPenis(actorID, length, girth); }
-			std::uint32_t SceneFlags(std::uint32_t actorID) override { return PPA::SceneFlags(actorID); }
-			void          BulgeInputs(std::vector<BulgeInput>& out) override { PPA::BulgeInputs(out); }
 
 			bool IsIncremental() override
 			{
@@ -278,13 +281,14 @@ namespace OInf::Runtime
 		Engine     g_engine{ &g_writer, &g_query };
 
 		std::atomic<bool>   g_inGame{ false };
-		std::atomic<bool>   g_stop{ false };
 		std::atomic<double> g_now{ 0.0 };
-		std::atomic<bool>   g_slifInstalled{ false };
+		std::atomic<std::int64_t> g_lastTickNs{ 0 };
+		std::atomic<bool>   g_tickQueued{ false };
+		std::atomic<std::uint32_t> g_gameGeneration{ 0 };
 
 		// ------------------------------------------------------------------
-		// OStim events are only queued here (in order). The worker thread handles them a moment later:
-		// calling OStim from inside its own event could block on its internal locks.
+		// OStim events are queued here; the OStim API is queried later by a main-thread task,
+		// after the event callback has returned, avoiding re-entrant calls into OStim.
 		// ------------------------------------------------------------------
 		struct RawOrgasm
 		{
@@ -295,9 +299,13 @@ namespace OInf::Runtime
 		std::mutex              g_rawMutex;  // protects g_raw (and is the mutex of g_wake)
 		std::condition_variable g_wake;
 		std::vector<RawOrgasm>  g_raw;
+		// Declared after the queue primitives so their storage outlives the worker stop callback.
+		std::jthread g_worker;
+		std::jthread g_indexer;
 
-		void PumpRawOrgasms(const Settings& settings)
+		void PumpRawOrgasms()
 		{
+			if (!SceneData::IsIndexed()) return;
 			std::vector<RawOrgasm> local;
 			{
 				std::lock_guard lk(g_rawMutex);
@@ -306,33 +314,31 @@ namespace OInf::Runtime
 			}
 
 			auto*      api = OStimAPI::Get();
-			const bool debug = settings.debugLog;
 
 			for (auto& r : local) {
 				if (!api) continue;
 				if (!api->IsThreadValid(r.threadID)) {
-					if (debug) logger::info("OInflation: thread {} is already gone, orgasm ignored", r.threadID);
 					continue;
 				}
-				OStimAPI::ActorData buf[16];
-				const auto          n = api->GetActors(r.threadID, buf, 16);
+				constexpr std::uint32_t kMaxSceneActors = 64;
+				const auto actorCount = (std::min)(api->GetActorCount(r.threadID), kMaxSceneActors);
+				if (actorCount == 0) continue;
+				std::vector<OStimAPI::ActorData> actors(actorCount);
+				const auto n = (std::min)(api->GetActors(r.threadID, actors.data(), actorCount), actorCount);
 
 				OrgasmInfo info;
 				info.threadID = r.threadID;
 				info.sceneID = std::move(r.sceneID);
 				info.orgasmerID = r.orgasmerID;
 				for (std::uint32_t i = 0; i < n; ++i) {
-					info.actorIDs.push_back(buf[i].formID);
-					info.actorIsFemale.push_back(buf[i].isFemale);
-					if (buf[i].formID == r.orgasmerID) {
+					info.actorIDs.push_back(actors[i].formID);
+					info.actorIsFemale.push_back(actors[i].isFemale);
+					if (actors[i].formID == r.orgasmerID) {
 						info.orgasmerPos = (int)i;
-						info.orgasmerHasPenis = buf[i].hasSchlong;
+						info.orgasmerHasPenis = actors[i].hasSchlong;
 					}
 				}
 				if (info.orgasmerPos < 0) continue;
-				if (debug) {
-					logger::info("OInflation: orgasm thread={} scene={} pos={} penis={} actors={}", info.threadID, info.sceneID, info.orgasmerPos, info.orgasmerHasPenis, info.actorIDs.size());
-				}
 				g_engine.OnOrgasm(std::move(info));
 			}
 		}
@@ -350,12 +356,15 @@ namespace OInf::Runtime
 				std::string_view name(nameC);
 
 				if (name == "ostim_actor_orgasm") {
+					const double rawThreadID = static_cast<double>(a_event->numArg);
+					if (!std::isfinite(rawThreadID) || std::floor(rawThreadID) != rawThreadID || rawThreadID < 0.0 || rawThreadID > static_cast<double>(std::numeric_limits<std::uint32_t>::max())) return RE::BSEventNotifyControl::kContinue;
 					auto* actor = a_event->sender ? a_event->sender->As<RE::Actor>() : nullptr;
 					if (actor) {
 						const char* scene = a_event->strArg.c_str();
 						{
 							std::lock_guard lk(g_rawMutex);
-							g_raw.push_back({ (std::uint32_t)a_event->numArg, scene ? scene : "", actor->GetFormID() });
+							constexpr std::size_t kMaxQueuedOrgasms = 128;
+							if (g_raw.size() < kMaxQueuedOrgasms) g_raw.push_back({ static_cast<std::uint32_t>(rawThreadID), scene ? scene : "", actor->GetFormID() });
 						}
 						g_wake.notify_one();
 					}
@@ -368,52 +377,87 @@ namespace OInf::Runtime
 		// ------------------------------------------------------------------
 		// The worker sleeps exactly until the next thing that has to happen (next shrink step, next scene check, ...),
 		// at most one second. An orgasm wakes it up immediately. With nobody inflated it wakes once per second.
-		void WorkerLoop()
+		void RunEngineTickOnMainThread()
 		{
 			using clock = std::chrono::steady_clock;
-			auto          last = clock::now();
-			auto          lastSave = last;
-			Settings      settings = Config::Copy();
-			std::uint32_t settingsVersion = Config::Version();
+			const auto t = clock::now();
+			const auto nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+			const auto previousNs = g_lastTickNs.exchange(nowNs);
+			const double dt = previousNs > 0 ? (double)(nowNs - previousNs) / 1.0e9 : 0.0;
 
-			while (!g_stop.load()) {
+			if (!g_inGame.load()) {
+				g_tickQueued.store(false);
+				g_wake.notify_one();
+				return;
+			}
+
+			const Settings settings = Config::Copy();
+			bool paused = false;
+			if (auto* ui = RE::UI::GetSingleton()) paused = ui->GameIsPaused();
+			if (!paused) g_now.store(g_now.load() + dt);
+
+			PumpRawOrgasms();
+			if (g_engine.HasWork()) g_engine.Tick(g_now.load(), settings);
+
+			// Release only after the work is complete. The timer thread coalesces
+			// requests, so a slow frame cannot build an unbounded task queue.
+			g_tickQueued.store(false);
+			g_wake.notify_one();
+		}
+
+		void QueueMainThreadTick()
+		{
+			if (!g_inGame.load()) return;
+			bool expected = false;
+			if (!g_tickQueued.compare_exchange_strong(expected, true)) return;
+			auto* tasks = SKSE::GetTaskInterface();
+			if (!tasks) {
+				g_tickQueued.store(false);
+				return;
+			}
+			const auto generation = g_gameGeneration.load();
+			tasks->AddTask([generation]() {
+				if (generation != g_gameGeneration.load()) return;  // discard a task queued for the previous save/game
+				RunEngineTickOnMainThread();
+			});
+		}
+
+		// This thread is only a timer and INI watcher. All Skyrim, OStim, SLIF,
+		// Lacrima, and PPA-facing engine work is dispatched to the main thread.
+		void WorkerLoop(std::stop_token stop)
+		{
+			using clock = std::chrono::steady_clock;
+			auto lastSave = clock::now();
+			std::stop_callback wakeOnStop(stop, [] { g_wake.notify_all(); });
+
+			while (!stop.stop_requested()) {
+				if (g_tickQueued.load()) {
+					std::unique_lock lk(g_rawMutex);
+					g_wake.wait_for(lk, 1s, [&] { return stop.stop_requested() || !g_tickQueued.load(); });
+					if (stop.stop_requested()) break;
+					continue;
+				}
 				const double sleepSeconds = g_inGame.load() ? g_engine.SecondsUntilNextWork(g_now.load()) : 1.0;
-				const auto   sleepFor = std::chrono::milliseconds((int)std::clamp(sleepSeconds * 1000.0, 20.0, 1000.0));
+				const auto sleepFor = std::chrono::milliseconds((int)std::clamp(sleepSeconds * 1000.0, 20.0, 1000.0));
 				{
 					std::unique_lock lk(g_rawMutex);
-					g_wake.wait_for(lk, sleepFor, [] { return !g_raw.empty() || g_stop.load(); });
+					g_wake.wait_for(lk, sleepFor, [&] { return stop.stop_requested() || (!g_raw.empty() && SceneData::IsIndexed()); });
 				}
+				if (stop.stop_requested()) break;
 
-				const auto   t = clock::now();
-				const double dt = std::chrono::duration<double>(t - last).count();
-				last = t;
-
-				if (t - lastSave > 2s) {  // write the .ini if the menu changed something
+				const auto t = clock::now();
+				if (t - lastSave > 2s) {
 					lastSave = t;
 					Config::SaveIfDirty();
-					const auto reloaded = Config::ReloadIfChangedOnDisk();  // edits made to the .ini by hand while playing
+					const auto reloaded = Config::ReloadIfChangedOnDisk();
 					if (reloaded.applied) {
 						logger::info("OInflation: OInflation.ini changed on disk, settings reloaded");
-						if (reloaded.slotsChanged) g_engine.RemoveAll();  // other sliders: start from a clean body
+						if (reloaded.slotsChanged) g_engine.RemoveAll();
 					}
 				}
-				if (!g_inGame.load()) continue;
 
-				// the settings are only copied when they actually changed
-				if (const auto v = Config::Version(); v != settingsVersion) {
-					settingsVersion = v;
-					settings = Config::Copy();
-				}
-
-				bool paused = false;
-				if (auto* ui = RE::UI::GetSingleton()) paused = ui->GameIsPaused();
-				if (!paused) g_now.store(g_now.load() + dt);
-
-				PPA::SetWanted(settings.ppaSizeScales || (settings.ppaContextTears && settings.cryEnabled) || settings.bulgeEnabled);
-
-				Perf::Scope perf(Perf::worker);
-				PumpRawOrgasms(settings);
-				if (g_engine.HasWork() || settings.bulgeEnabled) g_engine.Tick(g_now.load(), settings);
+				const Settings settings = Config::Copy();
+					if (g_inGame.load()) QueueMainThreadTick();  // also advances the game clock while no actors are inflated
 			}
 		}
 
@@ -421,10 +465,11 @@ namespace OInf::Runtime
 		constexpr std::uint32_t kRecordType = 'ACTS';
 		// 1: ten sizes per actor.  2: + sex.  3: + signature of the slot list and a variable number of sizes.
 		constexpr std::uint32_t kRecordVersion = 3;
-		constexpr std::uint32_t kBulgeRecordType = 'BLGE';  // actors that may carry a temporary bulge row in SLIF NG
+		constexpr std::uint32_t kBulgeRecordType = 'BLGE';  // legacy rows from older OInflation builds
 
 		void OnSave(SKSE::SerializationInterface* intfc)
 		{
+			if (!intfc) return;
 			auto saved = g_engine.Export();
 			if (!intfc->OpenRecord(kRecordType, kRecordVersion)) return;
 			std::uint32_t count = (std::uint32_t)saved.size();
@@ -437,63 +482,88 @@ namespace OInf::Runtime
 				intfc->WriteRecordData(n);
 				for (float v : a.values) intfc->WriteRecordData(v);
 			}
-
-			// the bulge rows are saved by SLIF NG too: remember who may carry one, to clean it after loading
-			const auto bulge = g_engine.ExportBulge();
-			if (!bulge.empty() && intfc->OpenRecord(kBulgeRecordType, 1)) {
-				const std::uint32_t n = (std::uint32_t)bulge.size();
-				intfc->WriteRecordData(n);
-				for (auto id : bulge) intfc->WriteRecordData(id);
-			}
 		}
 
 		void OnLoad(SKSE::SerializationInterface* intfc)
 		{
 			g_engine.Clear();
-			std::uint32_t type, version, length;
+			if (!intfc) return;
+
+			std::uint32_t type = 0, version = 0, length = 0;
 			while (intfc->GetNextRecordInfo(type, version, length)) {
+				std::uint32_t remaining = length;
+				auto read = [&](auto& value) -> bool {
+					using T = std::remove_reference_t<decltype(value)>;
+					if (remaining < sizeof(T) || !intfc->ReadRecordData(value)) return false;
+					remaining -= static_cast<std::uint32_t>(sizeof(T));
+					return true;
+				};
+
 				if (type == kBulgeRecordType) {
 					std::uint32_t n = 0;
-					intfc->ReadRecordData(n);
-					std::vector<std::uint32_t> ids;
+					if (version != 1 || !read(n) || n > 4096u || n > remaining / sizeof(std::uint32_t)) {
+						logger::warn("OInflation: ignored malformed legacy bulge save record");
+						continue;
+					}
 					for (std::uint32_t i = 0; i < n; ++i) {
 						std::uint32_t oldID = 0, newID = 0;
-						intfc->ReadRecordData(oldID);
-						if (intfc->ResolveFormID(oldID, newID)) ids.push_back(newID);
+						if (!read(oldID)) {
+							logger::warn("OInflation: truncated legacy bulge save record");
+							break;
+						}
+						if (intfc->ResolveFormID(oldID, newID)) DispatchUnregister(kBulgeModName, newID);
 					}
-					g_engine.ImportBulge(ids);
 					continue;
 				}
+
 				if (type != kRecordType || version < 1 || version > kRecordVersion) continue;
+
 				std::uint32_t count = 0;
-				intfc->ReadRecordData(count);
+				if (!read(count)) {
+					logger::warn("OInflation: ignored malformed actor save record");
+					continue;
+				}
+				// Even an empty version-3 actor needs 13 bytes. Older formats are larger.
+				const std::uint32_t minimumActorBytes = version >= 3 ? 13u : (version >= 2 ? 45u : 44u);
+				if (count > 4096u || count > remaining / minimumActorBytes) {
+					logger::warn("OInflation: ignored actor save record with an impossible actor count ({})", count);
+					continue;
+				}
+
 				std::vector<SavedActor> actors;
+				actors.reserve(count);
+				bool malformed = false;
 				for (std::uint32_t i = 0; i < count; ++i) {
-					SavedActor    a;
+					SavedActor a;
 					std::uint32_t oldID = 0;
-					intfc->ReadRecordData(oldID);
+					if (!read(oldID)) { malformed = true; break; }
 					if (version >= 2) {
 						std::uint8_t male = 0;
-						intfc->ReadRecordData(male);
+						if (!read(male)) { malformed = true; break; }
 						a.male = male != 0;
 					}
 					std::uint32_t n = 10;  // version 1 and 2 always had ten
-					if (version >= 3) {
-						intfc->ReadRecordData(a.sig);
-						intfc->ReadRecordData(n);
-					}
-					const std::uint32_t keep = std::min<std::uint32_t>(n, (std::uint32_t)kMaxSlots);
+					if (version >= 3 && (!read(a.sig) || !read(n))) { malformed = true; break; }
+					if (n > static_cast<std::uint32_t>(kMaxSlots) || n > remaining / sizeof(float)) { malformed = true; break; }
+
+					const std::uint32_t keep = n;
 					a.values.assign(keep, 0.0f);
 					for (std::uint32_t k = 0; k < n; ++k) {
 						float v = 0.0f;
-						intfc->ReadRecordData(v);
-						if (k < keep) a.values[k] = v;
+						if (!read(v)) { malformed = true; break; }
+						if (k < keep) a.values[k] = std::isfinite(v) ? std::clamp(v, 0.0f, 5.0f) : 0.0f;
 					}
+					if (malformed) break;
+
 					std::uint32_t newID = 0;
 					if (intfc->ResolveFormID(oldID, newID)) {
 						a.actorID = newID;
 						actors.push_back(std::move(a));
 					}
+				}
+				if (malformed) {
+					logger::warn("OInflation: discarded truncated or malformed actor save record");
+					continue;
 				}
 				g_engine.Import(actors);
 			}
@@ -506,59 +576,20 @@ namespace OInf::Runtime
 	}
 
 	Engine& GetEngine() { return g_engine; }
-	double  GameNow() { return g_now.load(); }
-	bool    SLIFInstalled() { return g_slifInstalled.load(); }
-	bool    OStimInstalled() { return OStimAPI::Get() != nullptr; }
+	bool SLIFInstalled() { return GetModuleHandleA(SLIFNG_API::kModuleName) != nullptr; }
+	bool OStimInstalled() { return OStimAPI::Get() != nullptr; }
 
 	bool LacrimaInstalled() { return Lacrima().cry != nullptr; }
 	bool LactisInstalled() { return LactisLoaded(); }
-	bool SlifQueryAvailable() { return Slif() != nullptr; }
 
-	void ReloadActor3D(std::uint32_t formID)
-	{
-		SKSE::GetTaskInterface()->AddTask([formID]() {  // main thread
-			if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(formID)) actor->DoReset3D(true);  // like the console command qnnu
-		});
-	}
-	bool OStimDllFound() { return GetModuleHandleA("OStim.dll") != nullptr; }
-
-	bool SlifIncremental()
-	{
-		auto* slif = Slif();
-		return slif && slif->IsIncrementalInflation();
-	}
-
-	bool VisibleMorph(std::uint32_t actorID, const std::string& target, float& value)
-	{
-		auto* slif = Slif();
-		auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
-		if (!slif || !actor) return false;
-		constexpr float kAbsent = -12345.0f;
-		const float     v = slif->GetValue(actor, "All Mods", target.c_str(), kAbsent);  // every mod + the user's magnitude
-		if (v == kAbsent) return false;
-		value = v;
-		return true;
-	}
-
-	std::string ActorName(std::uint32_t formID)
-	{
-		if (auto* a = RE::TESForm::LookupByID<RE::Actor>(formID)) {
-			if (auto n = a->GetDisplayFullName(); n && n[0]) return n;
-		}
-		char buf[32];
-		std::snprintf(buf, sizeof(buf), "%08X", formID);
-		return buf;
-	}
 
 	void OnPostLoad()
 	{
-		Perf::ResetAll();
-		g_engine.SetLogSink([](const std::string& text) { logger::info("OInflation: {}", text); });
 		Config::Load("Data/SKSE/Plugins/OInflation.ini");
 
 		// Is SLIF NG there?
-		g_slifInstalled = GetModuleHandleA("BodyInflationNG.dll") != nullptr;
-		logger::info("OInflation: SLIF NG {}", g_slifInstalled.load() ? "found" : "NOT found (inflation will do nothing)");
+		const bool slifInstalled = GetModuleHandleA("BodyInflationNG.dll") != nullptr;
+		logger::info("OInflation: SLIF NG {}", slifInstalled ? "found" : "NOT found (inflation will do nothing)");
 
 		if (auto* ser = SKSE::GetSerializationInterface()) {
 			ser->SetUniqueID('OINF');
@@ -571,27 +602,45 @@ namespace OInf::Runtime
 
 		UI::Register();
 
-		std::thread(WorkerLoop).detach();
+		if (!g_worker.joinable()) g_worker = std::jthread(WorkerLoop);
 	}
 
 	void OnDataLoaded()
 	{
 		PPA::Install();
-		logger::info("OInflation: OStim {}", OStimInstalled() ? "found" : "NOT found (it must be OStim Standalone, recent version)");
+		logger::info("OInflation: OStim {}", OStimAPI::Get() ? "found" : "NOT found (it must be OStim Standalone, recent version)");
 
 		// scanning every OStim scene can take a second or two, so do it in the background
-		std::thread([]() {
-			SceneData::BuildIndex();
-			logger::info("OInflation: indexed {} scenes and {} actions", SceneData::SceneCount(), SceneData::ActionCount());
-		}).detach();
+		if (!g_indexer.joinable()) {
+			g_indexer = std::jthread([](std::stop_token) {
+				SceneData::BuildIndex();
+				logger::info("OInflation: indexed {} scenes and {} actions", SceneData::SceneCount(), SceneData::ActionCount());
+			});
+		}
 	}
 
-	void OnNewGame() { g_inGame = true; }
+	void OnNewGame()
+	{
+		++g_gameGeneration;
+		g_tickQueued = false;
+		g_lastTickNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		g_inGame = true;
+		g_wake.notify_one();
+	}
 	void OnPreLoadGame()
 	{
+		++g_gameGeneration;
+		g_tickQueued = false;
+		g_lastTickNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 		g_inGame = false;
 		std::lock_guard lk(g_rawMutex);
 		g_raw.clear();
+		g_wake.notify_one();
 	}
-	void OnPostLoadGame() { g_inGame = true; }
+	void OnPostLoadGame()
+	{
+		g_lastTickNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		g_inGame = true;
+		g_wake.notify_one();
+	}
 }

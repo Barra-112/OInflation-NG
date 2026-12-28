@@ -1,12 +1,13 @@
 #include "Settings.h"
 
 #include <algorithm>
-#include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <limits>
 #include <mutex>
 #include <sstream>
 
@@ -18,7 +19,6 @@ namespace OInf::Config
 		Settings    g_settings;
 		std::string g_path{ "Data/SKSE/Plugins/OInflation.ini" };
 		bool        g_dirty{ false };
-		std::atomic<std::uint32_t> g_version{ 1 };
 		std::filesystem::file_time_type g_fileTime{};     // modification time of the .ini as we last saw/wrote it
 		bool                            g_haveFileTime{ false };
 		std::filesystem::file_time_type g_pendingTime{};  // a newer file time that must stay the same one more check
@@ -55,43 +55,41 @@ namespace OInf::Config
 			if (v.empty()) return def;
 			char* end = nullptr;
 			float f = std::strtof(v.c_str(), &end);
-			return (end == v.c_str()) ? def : f;
+			return (end == v.c_str() || !std::isfinite(f)) ? def : f;
 		}
 
 		int ToInt(const std::string& v, int def)
 		{
-			return (int)std::lround(ToFloat(v, (float)def));
+			const float f = ToFloat(v, (float)def);
+			if (!std::isfinite(f) || (double)f < (double)std::numeric_limits<int>::min() || (double)f > (double)std::numeric_limits<int>::max()) return def;
+			return (int)std::lround(f);
+		}
+
+		float ClampFinite(float value, float minimum, float maximum, float fallback)
+		{
+			return std::isfinite(value) ? std::clamp(value, minimum, maximum) : fallback;
 		}
 
 		void Sanitize(Settings& s)
 		{
-			s.fixedAmount = std::clamp(s.fixedAmount, 0.0f, 100.0f);
-			s.randomMin = std::clamp(s.randomMin, 0.0f, 100.0f);
-			s.randomMax = std::clamp(s.randomMax, 0.0f, 100.0f);
+			s.fixedAmount = ClampFinite(s.fixedAmount, 0.0f, 100.0f, 20.0f);
+			s.randomMin = ClampFinite(s.randomMin, 0.0f, 100.0f, 10.0f);
+			s.randomMax = ClampFinite(s.randomMax, 0.0f, 100.0f, 50.0f);
 			if (s.randomMax < s.randomMin) std::swap(s.randomMin, s.randomMax);
 			s.cumSpurts = std::clamp(s.cumSpurts, 1, 10);
-			s.spurtInterval = std::clamp(s.spurtInterval, 0.1f, 5.0f);
-			s.cleanupMinutes = std::clamp(s.cleanupMinutes, 0.0f, 600.0f);
-			s.deflateInterval = std::clamp(s.deflateInterval, 1.0f, 300.0f);
-			s.ppaRefLength = std::clamp(s.ppaRefLength, 1.0f, 500.0f);
-			s.ppaSizeStrength = std::clamp(s.ppaSizeStrength, 0.0f, 300.0f);
-			s.ppaAggressiveBoost = std::clamp(s.ppaAggressiveBoost, 0.0f, 300.0f);
-			s.ppaLovingReduction = std::clamp(s.ppaLovingReduction, 0.0f, 100.0f);
-			s.bulgeStartDepth = std::clamp(s.bulgeStartDepth, 0.0f, 90.0f);
-			s.bulgeSlot.maxSize = std::clamp(s.bulgeSlot.maxSize, 0.0f, 300.0f);
-			s.bulgeSlot.target = (Target)std::clamp((int)s.bulgeSlot.target, 0, 4);
-			s.bulgeSlot.name = Trim(s.bulgeSlot.name);
-			if (s.bulgeSlot.name.size() > 63) s.bulgeSlot.name.resize(63);
-			s.lactisStartFill = std::clamp(s.lactisStartFill, 0.0f, 100.0f);
-			s.lactisMaxIntensity = std::clamp(s.lactisMaxIntensity, 0.0f, 100.0f);
-			s.slifGlideSeconds = std::clamp(s.slifGlideSeconds, 0.25f, 10.0f);
-			s.cryStartFill = std::clamp(s.cryStartFill, 0.0f, 100.0f);
-			s.cryMaxIntensity = std::clamp(s.cryMaxIntensity, 0.0f, 100.0f);
-			s.crySeconds = std::clamp(s.crySeconds, 1.0f, 600.0f);
+			s.spurtInterval = ClampFinite(s.spurtInterval, 0.1f, 5.0f, 0.5f);
+			s.cleanupMinutes = ClampFinite(s.cleanupMinutes, 0.0f, 600.0f, 5.0f);
+			s.deflateInterval = ClampFinite(s.deflateInterval, 1.0f, 300.0f, 10.0f);
+			s.lactisStartFill = ClampFinite(s.lactisStartFill, 0.0f, 100.0f, 30.0f);
+			s.lactisMaxIntensity = ClampFinite(s.lactisMaxIntensity, 0.0f, 100.0f, 70.0f);
+			s.slifGlideSeconds = ClampFinite(s.slifGlideSeconds, 0.25f, 10.0f, 1.0f);
+			s.cryStartFill = ClampFinite(s.cryStartFill, 0.0f, 100.0f, 30.0f);
+			s.cryMaxIntensity = ClampFinite(s.cryMaxIntensity, 0.0f, 100.0f, 80.0f);
+			s.crySeconds = ClampFinite(s.crySeconds, 1.0f, 600.0f, 30.0f);
 			int mode = std::clamp((int)s.amountMode, 0, 1);  // old value 2 (OCum) becomes Random
 			s.amountMode = (AmountMode)mode;
 			auto fix = [](MorphSlot& m) {
-				m.maxSize = std::clamp(m.maxSize, 0.0f, 500.0f);
+				m.maxSize = ClampFinite(m.maxSize, 0.0f, 500.0f, 0.0f);
 				m.name = Trim(m.name);
 				if (m.name.size() > 63) m.name.resize(63);
 				m.target = (Target)std::clamp((int)m.target, 0, 4);
@@ -140,24 +138,11 @@ namespace OInf::Config
 		o << "LactisStartFill=" << s.lactisStartFill << "\n";
 		o << "LactisMaxIntensity=" << s.lactisMaxIntensity << "\n";
 		o << "LactisDrip=" << s.lactisDrip << "\n";
-		o << "\n; PPA (Accurate Penetration) effects, all optional\n";
-		o << "PpaSizeScales=" << s.ppaSizeScales << "\n";
-		o << "PpaRefLength=" << s.ppaRefLength << "\n";
-		o << "PpaSizeStrength=" << s.ppaSizeStrength << "\n";
-		o << "PpaContextTears=" << s.ppaContextTears << "\n";
-		o << "PpaAggressiveBoost=" << s.ppaAggressiveBoost << "\n";
-		o << "PpaLovingReduction=" << s.ppaLovingReduction << "\n";
+		o << "\n; PPA native wash integration\n";
 		o << "PpaWash=" << s.ppaWash << "\n";
-		o << "BulgeEnabled=" << s.bulgeEnabled << "\n";
-		o << "BulgeTarget=" << (int)s.bulgeSlot.target << "\n";
-		o << "BulgeName=" << s.bulgeSlot.name << "\n";
-		o << "BulgeMaxSize=" << s.bulgeSlot.maxSize << "\n";
-		o << "BulgeNegative=" << s.bulgeSlot.negative << "\n";
-		o << "BulgeStartDepth=" << s.bulgeStartDepth << "\n";
 		o << "\n; UseSlifRamp: smooth transitions through SLIF NG (needs Incremental Inflation ON in SLIF NG)\n";
 		o << "UseSlifRamp=" << s.useSlifRamp << "\n";
 		o << "SlifGlideSeconds=" << s.slifGlideSeconds << "\n";
-		o << "DebugLog=" << s.debugLog << "\n";
 		o << "\n[Lists]\n; How many slots each list has. Target: 0 = slider by name, 1 = belly, 2 = breasts, 3 = butt, 4 = scrotum\n";
 		o << "WomenCount=" << s.slots.size() << "\n";
 		o << "MenCount=" << s.maleSlots.size() << "\n";
@@ -224,19 +209,7 @@ namespace OInf::Config
 		F("DeflateInterval", s.deflateInterval);
 		B("UseSlifRamp", s.useSlifRamp);
 		F("SlifGlideSeconds", s.slifGlideSeconds);
-		B("PpaSizeScales", s.ppaSizeScales);
-		F("PpaRefLength", s.ppaRefLength);
-		F("PpaSizeStrength", s.ppaSizeStrength);
-		B("PpaContextTears", s.ppaContextTears);
-		F("PpaAggressiveBoost", s.ppaAggressiveBoost);
-		F("PpaLovingReduction", s.ppaLovingReduction);
 		B("PpaWash", s.ppaWash);
-		B("BulgeEnabled", s.bulgeEnabled);
-		if (auto p = get("General", "BulgeTarget")) s.bulgeSlot.target = (Target)ToInt(*p, 1);
-		if (auto p = get("General", "BulgeName")) s.bulgeSlot.name = *p;
-		F("BulgeMaxSize", s.bulgeSlot.maxSize);
-		B("BulgeNegative", s.bulgeSlot.negative);
-		F("BulgeStartDepth", s.bulgeStartDepth);
 		B("CryEnabled", s.cryEnabled);
 		F("CryStartFill", s.cryStartFill);
 		F("CryMaxIntensity", s.cryMaxIntensity);
@@ -248,7 +221,6 @@ namespace OInf::Config
 		F("LactisStartFill", s.lactisStartFill);
 		F("LactisMaxIntensity", s.lactisMaxIntensity);
 		B("LactisDrip", s.lactisDrip);
-		B("DebugLog", s.debugLog);
 
 		auto readSlot = [&](const std::string& sec) {
 			MorphSlot m;  // empty unless the file says otherwise
@@ -294,7 +266,6 @@ namespace OInf::Config
 		g_settings = s;
 		Sanitize(g_settings);
 		g_dirty = true;
-		++g_version;
 	}
 
 	void Load(const std::string& path)
@@ -312,7 +283,6 @@ namespace OInf::Config
 			g_settings = Settings{};
 			g_dirty = true;  // create the file with defaults
 		}
-		++g_version;
 	}
 
 	static void WriteLocked()
@@ -381,7 +351,6 @@ namespace OInf::Config
 		r.applied = true;
 		r.slotsChanged = !(parsed.slots == g_settings.slots) || !(parsed.maleSlots == g_settings.maleSlots);
 		g_settings = parsed;
-		++g_version;
 		return r;
 	}
 
@@ -390,11 +359,6 @@ namespace OInf::Config
 		std::lock_guard lk(g_mutex);
 		g_settings = Settings{};
 		g_dirty = true;
-		++g_version;
 	}
 
-	std::uint32_t Version()
-	{
-		return g_version.load();
-	}
 }

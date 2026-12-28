@@ -1,19 +1,14 @@
 #include "PCH.h"
 
-#include <atomic>
 #include <cstdio>
-#include <cstring>
 
 #include "SKSEMenuFramework.h"
-#include "Perf.h"
 #include "PPA.h"
 #include "Runtime.h"
 #include "Settings.h"
 #include "UI.h"
 
-// The menu has four pages:
-//   General - how and when the inflation happens          Morphs - what gets inflated (women / men)
-//   Effects - tears (Lacrima), milk (Lactis), PPA effects  Debug  - traffic lights, log, actors, decisions, cost
+// The menu has three practical pages: General, Morphs, and Effects.
 namespace OInf::UI
 {
 	namespace
@@ -25,29 +20,41 @@ namespace OInf::UI
 			if (IsItemHovered()) SetTooltip("%s", text);
 		}
 
-		// ---- traffic lights ----
-		enum class Light { Green, Yellow, Red, Gray };
-
-		void TrafficLight(Light light, const char* name, const char* detail)
-		{
-			static const ImVec4 kGreen{ 0.40f, 1.00f, 0.40f, 1.0f };
-			static const ImVec4 kYellow{ 1.00f, 0.85f, 0.30f, 1.0f };
-			static const ImVec4 kRed{ 1.00f, 0.40f, 0.40f, 1.0f };
-			static const ImVec4 kGray{ 0.65f, 0.65f, 0.65f, 1.0f };
-			switch (light) {
-			case Light::Green: TextColored(kGreen, "[ OK ]"); break;
-			case Light::Yellow: TextColored(kYellow, "[ !! ]"); break;
-			case Light::Red: TextColored(kRed, "[ XX ]"); break;
-			default: TextColored(kGray, "[ -- ]"); break;
-			}
-			SameLine();
-			Text("%s  -  %s", name, detail);
-		}
-
-		// small one-line status used at the top of an effect
+		// Compact dependency status used by optional effects.
 		void InstalledLine(bool installed, const char* name, const char* missing)
 		{
-			TrafficLight(installed ? Light::Green : Light::Gray, name, installed ? "found" : missing);
+			Text("%s: %s", name, installed ? "found" : missing);
+		}
+
+		// OviBody sliders managed as one group by the global control below.
+		static constexpr const char* kOviBodySliders[] = {
+			"Oviposition_1", "Oviposition_2", "Oviposition_3", "Oviposition_4", "Oviposition_5", "Oviposition_6",
+			"Egg_1", "Egg_2", "Egg_3", "Egg_4", "Egg_5", "Egg_6", "Egg_7", "Egg_8", "Egg_9", "Egg_10",
+			"Egg_11", "Egg_12", "Egg_13", "Egg_14", "Egg_15", "Egg_16", "Egg_17", "Egg_18", "Egg_19", "Egg_20"
+		};
+
+		bool IsOviBodySlot(const MorphSlot& slot)
+		{
+			if (slot.target != Target::Morph) return false;
+			for (const char* name : kOviBodySliders) {
+				if (slot.name == name) return true;
+			}
+			return false;
+		}
+
+		int CountOviBodySlots(const std::vector<MorphSlot>& slots)
+		{
+			return static_cast<int>(std::count_if(slots.begin(), slots.end(), IsOviBodySlot));
+		}
+
+		bool HasAllOviBodySlots(const std::vector<MorphSlot>& slots)
+		{
+			return std::all_of(std::begin(kOviBodySliders), std::end(kOviBodySliders),
+				[&slots](const char* name) {
+					return std::any_of(slots.begin(), slots.end(), [name](const MorphSlot& slot) {
+						return slot.target == Target::Morph && slot.name == name;
+					});
+				});
 		}
 
 		// ======================= GENERAL =======================
@@ -55,6 +62,10 @@ namespace OInf::UI
 		{
 			Settings s = Config::Copy();
 			Settings before = s;
+
+			SeparatorText("Required dependencies");
+			InstalledLine(Runtime::SLIFInstalled(), "SLIF NG", "MISSING (required)");
+			InstalledLine(Runtime::OStimInstalled(), "OStim Standalone", "MISSING (required)");
 
 			SeparatorText("Basics");
 			Checkbox("Enabled", &s.enabled);
@@ -90,7 +101,7 @@ namespace OInf::UI
 
 			SeparatorText("Smooth transitions (SLIF NG)");
 			Checkbox("Let SLIF NG glide between sizes", &s.useSlifRamp);
-			Tip("Inflation and deflation slide smoothly instead of jumping.\nOnly works while Incremental Inflation is on in SLIF NG's MCM (the Debug page shows if it is).\nThe spurts then set how long the slide takes.");
+			Tip("Inflation and deflation slide smoothly instead of jumping.\nOnly works while Incremental Inflation is enabled in SLIF NG's MCM.\nThe spurts then set how long the slide takes.");
 			if (s.useSlifRamp) {
 				SliderFloat("Glide time per step (s)", &s.slifGlideSeconds, 0.25f, 10.0f, "%.2f");
 				Tip("How long SLIF NG glides for every step. Longer = smoother, but SLIF NG keeps rebuilding the body for longer.\nIf the game slows down after a scene, make it shorter or switch smooth transitions off.");
@@ -129,7 +140,7 @@ namespace OInf::UI
 			static const char* kTargets[] = { "BodySlide slider (by name)", "Belly", "Breasts", "Butt", "Scrotum" };
 			bool               changed = false;
 
-			PushItemWidth(260.0f);
+			PushItemWidth(-1.0f);
 			int current = std::clamp((int)slot.target, 0, 4);
 			if (BeginCombo("What", kTargets[current])) {
 				for (int k = 0; k < 5; ++k) {
@@ -164,16 +175,21 @@ namespace OInf::UI
 
 			if (slots.empty()) Text("Nothing is inflated in this group. Add a slot below.");
 
-			for (int i = 0; i < (int)slots.size(); ++i) {
-				PushID(profile * 1000 + i);
-				const std::string label = slots[i].Label();
-				char              title[96];
-				std::snprintf(title, sizeof(title), "Slot %d%s%s", i + 1, label.empty() ? "" : " - ", label.c_str());
-				SeparatorText(title);
-				if (EditSlot(slots[i])) changed = true;
-				SameLine();
-				if (Button("Remove this slot")) removeIndex = i;
-				PopID();
+			// Two-column table keeps large profiles (notably the 26 OviBody sliders) compact.
+			if (!slots.empty() && BeginTable(profile == 0 ? "FemaleMorphSlots" : "MaleMorphSlots", 2,
+					ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+				for (int i = 0; i < (int)slots.size(); ++i) {
+					TableNextColumn();
+					PushID(profile * 1000 + i);
+					const std::string label = slots[i].Label();
+					char title[96];
+					std::snprintf(title, sizeof(title), "%02d - %s", i + 1, label.empty() ? "Unnamed slot" : label.c_str());
+					SeparatorText(title);
+					if (EditSlot(slots[i])) changed = true;
+					if (Button("Remove##slot")) removeIndex = i;
+					PopID();
+				}
+				EndTable();
 			}
 
 			if (removeIndex >= 0) {
@@ -207,7 +223,54 @@ namespace OInf::UI
 			            "Any change here removes the current inflation.");
 
 			bool changed = false;
-			if (CollapsingHeader("Women (and everybody who is not a man)")) changed |= EditSlots(s.slots, 0);
+			if (CollapsingHeader("Women (and everybody who is not a man)")) {
+				const int oviCount = CountOviBodySlots(s.slots);
+				if (oviCount > 0) {
+					float globalOviSize = 0.0f;
+					for (const auto& slot : s.slots) {
+						if (IsOviBodySlot(slot)) globalOviSize += slot.maxSize;
+					}
+					globalOviSize /= static_cast<float>(oviCount);
+
+					SeparatorText("OviBody - global control");
+					if (SliderFloat("All OviBody sliders (%)", &globalOviSize, 0.0f, 500.0f, "%.0f%%")) {
+						for (auto& slot : s.slots) {
+							if (IsOviBodySlot(slot)) slot.maxSize = globalOviSize;
+						}
+						changed = true;
+					}
+					Tip("Sets the maximum size of all OviBody morphs at once. This replaces their individual maximum values with the same percentage.");
+					Text("%d OviBody sliders configured.", oviCount);
+					if (Button("Remove all OviBody sliders")) {
+						s.slots.erase(std::remove_if(s.slots.begin(), s.slots.end(), IsOviBodySlot), s.slots.end());
+						changed = true;
+					}
+					Spacing();
+				}
+				changed |= EditSlots(s.slots, 0);
+				// Hide the installer once every OviBody slot exists. If only some are
+				// present, keep it available so the user can add only the missing ones.
+				if (!HasAllOviBodySlots(s.slots)) {
+					if (Button("Add OviBody sliders (Oviposition + Egg)")) {
+						int added = 0;
+						for (const char* name : kOviBodySliders) {
+							const bool exists = std::any_of(s.slots.begin(), s.slots.end(), [name](const MorphSlot& slot) {
+								return slot.target == Target::Morph && slot.name == name;
+							});
+							if (exists || s.slots.size() >= kMaxSlots) continue;
+							MorphSlot slot;
+							slot.target = Target::Morph;
+							slot.name = name;
+							slot.maxSize = 100.0f;
+							s.slots.push_back(std::move(slot));
+							++added;
+						}
+						if (added > 0) changed = true;
+						Text("Added %d OviBody slider(s). Adjust them individually below or use the global control.", added);
+					}
+					Tip("Adds Oviposition_1–6 and Egg_1–20 as configurable female morph slots. OviBody must provide these sliders on the actor's body.");
+				}
+			}
 			if (CollapsingHeader("Men")) {
 				TextWrapped("Men have their own list because male bodies (HIMBO, ...) do not have the same sliders as female ones. "
 				            "By default the belly bone is used, which works on every male body.");
@@ -220,58 +283,13 @@ namespace OInf::UI
 			}
 		}
 
-		std::string FlagsText(std::uint32_t f)
-		{
-			static const struct { std::uint32_t bit; const char* name; } kFlags[] = {
-				{ 1u << 0, "vaginal" }, { 1u << 1, "anal" }, { 1u << 2, "oral" }, { 1u << 3, "AGGRESSIVE" }, { 1u << 4, "femdom" },
-				{ 1u << 5, "LOVING" }, { 1u << 6, "dirty" }, { 1u << 7, "boobjob" }, { 1u << 8, "handjob" }, { 1u << 9, "footjob" }, { 1u << 10, "masturbation" }
-			};
-			std::string out;
-			for (const auto& k : kFlags) {
-				if (f & k.bit) out += (out.empty() ? "" : ", ") + std::string(k.name);
-			}
-			return out.empty() ? "-" : out;
-		}
-
-		void PerfLine(const char* name, const Perf::Counter& c, double seconds)
-		{
-			const double calls = (double)c.calls.load();
-			if (calls <= 0.0) {
-				Text("%s: nothing so far", name);
-				return;
-			}
-			const double avgUs = (double)c.nanos.load() / calls / 1000.0;
-			const double maxUs = (double)c.maxNanos.load() / 1000.0;
-			const double perSec = seconds > 0.0 ? calls / seconds : 0.0;
-			Text("%s: %.1f per second, %.1f us each on average (worst %.0f us)", name, perSec, avgUs, maxUs);
-		}
-
-		void RenderPerformance()
-		{
-			const double seconds = Perf::SecondsSinceReset();
-			const double mainMs = ((double)Perf::ppaCallback.nanos.load() + (double)Perf::slifWrites.nanos.load() + (double)Perf::tearCalls.nanos.load()) / 1.0e6;
-			const double mainPerSecond = seconds > 0.0 ? mainMs / seconds : 0.0;
-			const double workerMs = (double)Perf::worker.nanos.load() / 1.0e6;
-			const double workerPerSecond = seconds > 0.0 ? workerMs / seconds : 0.0;
-
-			Text("Measured for %.0f seconds.", seconds);
-			Text("Game's main thread (what can cost frames): %.3f ms per second", mainPerSecond);
-			Tip("A frame at 60 fps lasts 16.7 ms. Anything well under 1 ms per second is invisible.\nIf this number is tiny and the game is slow, the cause is another mod (PPA's fluids, Lacrima's tears, physics...).");
-			PerfLine("   PPA reports", Perf::ppaCallback, seconds);
-			PerfLine("   Values handed to SLIF NG", Perf::slifWrites, seconds);
-			PerfLine("   Calls to Lacrima", Perf::tearCalls, seconds);
-			Text("Our own thread (does not touch the frame rate): %.3f ms per second", workerPerSecond);
-			PerfLine("   Updates", Perf::worker, seconds);
-			if (Button("Reset the meter")) Perf::ResetAll();
-		}
-
 		// ======================= EFFECTS =======================
 		void __stdcall RenderEffects()
 		{
 			Settings s = Config::Copy();
 			Settings before = s;
 
-			TextWrapped("Optional effects that use other mods. Each one does nothing when its mod is not installed (see the Debug page).");
+			TextWrapped("Optional effects that use other mods. Each one does nothing when its mod is not installed.");
 
 			// ---- Lacrima ----
 			if (CollapsingHeader("Tears (Lacrima)", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -303,167 +321,17 @@ namespace OInf::UI
 			}
 
 			// ---- PPA ----
-			if (CollapsingHeader("PPA effects (Accurate Penetration)", ImGuiTreeNodeFlags_DefaultOpen)) {
-				InstalledLine(PPA::Installed(), "PPA", PPA::DllFound() ? "found, but its interface is not the one we know" : "not installed (optional)");
-
-				SeparatorText("1. A bigger partner inflates more");
-				Checkbox("Partner size changes the amount", &s.ppaSizeScales);
-				Tip("The amount of every orgasm is multiplied by how big the partner is compared to the reference length.");
-				if (s.ppaSizeScales) {
-					SliderFloat("Reference length", &s.ppaRefLength, 1.0f, 100.0f, "%.1f");
-					Tip("The length PPA reports for a partner that should give the normal amount.\nLook at 'Live data' in the Debug page during a scene to see the real numbers.");
-					SliderFloat("Strength (%)", &s.ppaSizeStrength, 0.0f, 300.0f, "%.0f%%");
-					Tip("100% = twice the length, twice the amount. 0% = the size does not matter.\nThe result is always kept between x0.25 and x3.");
-				}
-
-				SeparatorText("2. The kind of scene changes the tears");
-				Checkbox("Aggressive scenes cry harder, loving ones softer", &s.ppaContextTears);
-				Tip("Needs Lacrima and 'Cries while inflated' above.");
-				if (s.ppaContextTears) {
-					SliderFloat("Aggressive: stronger by (%)", &s.ppaAggressiveBoost, 0.0f, 300.0f, "%.0f%%");
-					SliderFloat("Loving: weaker by (%)", &s.ppaLovingReduction, 0.0f, 100.0f, "%.0f%%");
-				}
-
-				SeparatorText("3. Wash the cum off");
-				Checkbox("Wash the skin when the body is back to normal", &s.ppaWash);
-				Tip("Uses PPA's wash. Only works if the fluids of PPA are switched on in its own settings.");
-
-				SeparatorText("4. Penetration bulge");
-				Checkbox("The body bulges while something is deep inside", &s.bulgeEnabled);
-				Tip("Changes the body about four times per second while somebody is penetrated.\nIf actors ever turn invisible, switch this off first.");
-				if (s.bulgeEnabled) {
-					PushID(7000);
-					EditSlot(s.bulgeSlot);
-					PopID();
-					PushItemWidth(260.0f);
-					SliderFloat("Starts at (% of the shaft inside)", &s.bulgeStartDepth, 0.0f, 90.0f, "%.0f%%");
-					PopItemWidth();
-					Tip("Below this depth nothing happens. The bulge reaches its maximum when the whole shaft is inside.");
-				}
+			if (CollapsingHeader("PPA integration (Accurate Penetration)", ImGuiTreeNodeFlags_DefaultOpen)) {
+				InstalledLine(PPA::Installed(), "PPA wash API", PPA::DllFound() ? "DLL found, wash export unavailable" : "not installed (optional)");
+				Checkbox("Wash the actor when inflation finishes", &s.ppaWash);
+				Tip("Uses PPA's own WashActor and HasFluid API exports. It only runs on the main thread and only when PPA reports fluid on the actor. Fluid inside the body is not removed.");
+				TextWrapped("OInflation does not reproduce PPA's penetration, bulge, ejaculation, or fluid effects. Those remain entirely under PPA's control.");
 			}
 
-			if (!(s.bulgeSlot == before.bulgeSlot)) Runtime::GetEngine().ClearBulgeRows();  // the old rows must go
 			if (!(s == before)) Config::Replace(s);
 		}
 
-		// ======================= DEBUG =======================
-		const char* AgoText(double seconds, char* buf, size_t size)
-		{
-			if (seconds < 90.0) std::snprintf(buf, size, "%.0f s ago", seconds);
-			else std::snprintf(buf, size, "%.0f min ago", seconds / 60.0);
-			return buf;
-		}
 
-		void __stdcall RenderDebug()
-		{
-			Settings s = Config::Copy();
-			Settings before = s;
-
-			// ---- emergency ----
-			if (CollapsingHeader("Emergency tools", ImGuiTreeNodeFlags_DefaultOpen)) {
-				if (Button("Remove all inflation now")) Runtime::GetEngine().RemoveAll();
-				Tip("Removes everything OInflation put in SLIF NG, for every actor.\nIt cannot remove what other mods or physics do to the body.");
-				SameLine();
-				if (Button("Rebuild the player's body (3D)")) Runtime::ReloadActor3D(0x14);
-				Tip("Like the console command qnnu on the player. Use it when the body looks wrong\nand removing the inflation does not fix it.");
-			}
-
-			// ---- traffic lights ----
-			if (CollapsingHeader("Traffic lights", ImGuiTreeNodeFlags_DefaultOpen)) {
-				TextWrapped("[ OK ] works   [ !! ] works with limits   [ XX ] missing and needed   [ -- ] not installed (optional)");
-
-				if (!Runtime::SLIFInstalled()) TrafficLight(Light::Red, "SLIF NG", "NOT FOUND - nothing can inflate without it");
-				else if (!Runtime::SlifQueryAvailable()) TrafficLight(Light::Yellow, "SLIF NG", "found, but 0.4.18 or newer is needed for the sync and the visible sizes");
-				else TrafficLight(Light::Green, "SLIF NG", "found (sync on)");
-
-				if (!Runtime::SLIFInstalled()) TrafficLight(Light::Gray, "SLIF NG smooth transitions", "SLIF NG is missing");
-				else if (Runtime::SlifIncremental()) TrafficLight(Light::Green, "SLIF NG smooth transitions", "Incremental Inflation is on: sizes glide");
-				else TrafficLight(Light::Yellow, "SLIF NG smooth transitions", "Incremental Inflation is off: changes are instant (turn it on in SLIF NG's MCM)");
-
-				if (Runtime::OStimInstalled()) TrafficLight(Light::Green, "OStim Standalone", "found (orgasms and scenes are read)");
-				else if (Runtime::OStimDllFound()) TrafficLight(Light::Yellow, "OStim Standalone", "found, but its API is too old or unknown: orgasms cannot be read");
-				else TrafficLight(Light::Red, "OStim Standalone", "NOT FOUND - nothing can inflate without it");
-
-				TrafficLight(Light::Green, "SKSE Menu Framework", "running (you are looking at it)");
-				TrafficLight(Runtime::LacrimaInstalled() ? Light::Green : Light::Gray, "Lacrima (tears)", Runtime::LacrimaInstalled() ? "found" : "not installed (optional)");
-				TrafficLight(Runtime::LactisInstalled() ? Light::Green : Light::Gray, "Lactis (milk)", Runtime::LactisInstalled() ? "found" : "not installed (optional)");
-
-				PPA::KeepLive();
-				const auto live = PPA::Snapshots();
-				if (PPA::Installed()) TrafficLight(Light::Green, "PPA (Accurate Penetration)", live.empty() ? "found, no scene tracked right now" : "found, data is flowing");
-				else if (PPA::DllFound()) TrafficLight(Light::Yellow, "PPA (Accurate Penetration)", "found, but its interface is not the one we know");
-				else TrafficLight(Light::Gray, "PPA (Accurate Penetration)", "not installed (optional)");
-			}
-
-			// ---- log ----
-			if (CollapsingHeader("Log", ImGuiTreeNodeFlags_DefaultOpen)) {
-				Checkbox("Write what the plugin decides to the log", &s.debugLog);
-				Tip("Every decision shown below is also written to this plugin's SKSE log:\nwho came, where the cum landed, how much it inflated, why something was ignored...\nLeave it off when you are not looking for a problem.");
-			}
-
-			// ---- decisions ----
-			if (CollapsingHeader("What the plugin decided (newest first)", ImGuiTreeNodeFlags_DefaultOpen)) {
-				const auto events = Runtime::GetEngine().RecentEvents();
-				if (events.empty()) Text("Nothing yet. Play a scene.");
-				const double now = Runtime::GameNow();
-				char         ago[32];
-				for (auto it = events.rbegin(); it != events.rend(); ++it) {
-					if (it->actorID != 0) Text("%s: %s  (%s)", Runtime::ActorName(it->actorID).c_str(), it->text.c_str(), AgoText(now - it->time, ago, sizeof(ago)));
-					else Text("%s  (%s)", it->text.c_str(), AgoText(now - it->time, ago, sizeof(ago)));
-				}
-			}
-
-			// ---- inflated actors ----
-			if (CollapsingHeader("Inflated actors", ImGuiTreeNodeFlags_DefaultOpen)) {
-				auto list = Runtime::GetEngine().GetStatus(Runtime::GameNow());
-				if (list.empty()) Text("Nobody is inflated right now.");
-				for (auto& a : list) {
-					SeparatorText(Runtime::ActorName(a.actorID).c_str());
-					const auto& slots = s.SlotsFor(a.male);
-					for (std::size_t i = 0; i < slots.size() && i < a.values.size(); ++i) {
-						if (!slots[i].Active()) continue;
-						const float maxV = slots[i].maxSize / 100.0f;
-						const float ours = slots[i].negative ? -a.values[i] : a.values[i];
-						Text("%s", slots[i].Label().c_str());
-						SameLine();
-						ProgressBar(maxV > 0.0f ? a.values[i] / maxV : 0.0f, ImVec2(160.0f, 0.0f));
-						SameLine();
-						float visible = 0.0f;
-						if (Runtime::VisibleMorph(a.actorID, slots[i].Key(), visible)) Text("OInflation %.2f | visible %.2f", ours, visible);
-						else Text("OInflation %.2f", ours);
-					}
-					if (a.inScene) Text("In a scene");
-					else if (a.secondsLeft >= 0.0f) Text("%s - back to normal in %.0f s", a.deflating ? "Deflating" : "Waiting", a.secondsLeft);
-					else Text("Out of the scene (automatic deflation is off)");
-					PushID((int)a.actorID);
-					if (Button("Remove")) Runtime::GetEngine().RemoveActor(a.actorID);
-					SameLine();
-					if (Button("Rebuild body (3D)")) Runtime::ReloadActor3D(a.actorID);
-					PopID();
-				}
-			}
-
-			// ---- PPA live data ----
-			if (CollapsingHeader("Live data from PPA")) {
-				PPA::KeepLive();  // (the data is only collected while an effect needs it or this page is open)
-				const auto live = PPA::Snapshots();
-				if (live.empty()) Text("No scene is being tracked right now.");
-				for (const auto& r : live) {
-					Text("%s  |  %s", Runtime::ActorName(r.receiverID).c_str(), FlagsText(r.context).c_str());
-					static const char* kSites[] = { "-", "mouth", "anus", "vagina", "both", "left hand", "right hand", "hands" };
-					for (const auto& p : r.partners) {
-						const int   site = std::clamp((int)p.site, 0, 7);
-						const float ratio = p.length > 0.0f ? p.depth / p.length : 0.0f;
-						Text("   %s -> %s: depth %.1f of %.1f (%.0f%%), girth %.1f", Runtime::ActorName(p.actorID).c_str(), kSites[site], p.depth, p.length, ratio * 100.0f, p.girth);
-					}
-				}
-			}
-
-			// ---- cost ----
-			if (CollapsingHeader("What this plugin costs")) RenderPerformance();
-
-			if (!(s == before)) Config::Replace(s);
-		}
 	}
 
 	void Register()
@@ -476,6 +344,5 @@ namespace OInf::UI
 		SKSEMenuFramework::AddSectionItem("General", RenderGeneral);
 		SKSEMenuFramework::AddSectionItem("Morphs", RenderMorphs);
 		SKSEMenuFramework::AddSectionItem("Effects", RenderEffects);
-		SKSEMenuFramework::AddSectionItem("Debug", RenderDebug);
 	}
 }

@@ -35,7 +35,6 @@ namespace OInf::SceneData
 		std::mutex                                                g_mutex;
 		std::string                                               g_root{ "Data/SKSE/Plugins/OStim" };
 		bool                                                      g_indexed{ false };
-		PathMap                                                   g_scenePaths;  // lowercase scene id -> file
 		ActionMap                                                 g_actions;     // lowercase action name/alias -> def
 		std::unordered_map<std::string, std::vector<SceneAction>> g_sceneCache;  // parsed scenes
 
@@ -91,32 +90,26 @@ namespace OInf::SceneData
 			return Lower(p.extension().string()) == ".json";
 		}
 
-		// returns nullptr when the scene is unknown; g_mutex must be held
-		const std::vector<SceneAction>* LoadScene(const std::string& idLower)
+		std::vector<SceneAction> ParseSceneFile(const fs::path& path)
 		{
-			if (auto it = g_sceneCache.find(idLower); it != g_sceneCache.end()) return &it->second;
-
-			auto pit = g_scenePaths.find(idLower);
-			if (pit == g_scenePaths.end()) return nullptr;
-
 			std::vector<SceneAction> actions;
-			std::string              text;
-			Json::Value              root;
-			if (ReadFile(pit->second, text) && Json::Parse(text, root) && root.IsObject()) {
-				if (auto* arr = root.Find("actions"); arr && arr->IsArray()) {
-					for (auto& a : arr->a) {
-						if (!a.IsObject()) continue;
-						SceneAction sa;
-						if (auto* t = a.Find("type"); t && t->IsString()) sa.type = Lower(t->s);
-						if (auto* x = a.Find("actor"); x && x->IsNumber()) sa.actor = (int)x->n;
-						if (auto* x = a.Find("target"); x && x->IsNumber()) sa.target = (int)x->n;
-						else sa.target = sa.actor;  // OStim: no target means "same as actor"
-						actions.push_back(std::move(sa));
-					}
+			std::string text;
+			Json::Value root;
+			if (!ReadFile(path, text) || !Json::Parse(text, root) || !root.IsObject()) return actions;
+			if (auto* arr = root.Find("actions"); arr && arr->IsArray()) {
+				for (auto& a : arr->a) {
+					if (!a.IsObject()) continue;
+					SceneAction sa;
+					if (auto* t = a.Find("type"); t && t->IsString()) sa.type = Lower(t->s);
+					if (auto* x = a.Find("actor"); x && x->IsNumber()) sa.actor = (int)x->n;
+					if (auto* x = a.Find("target"); x && x->IsNumber()) sa.target = (int)x->n;
+					else sa.target = sa.actor;  // OStim: no target means "same as actor"
+					actions.push_back(std::move(sa));
 				}
 			}
-			return &(g_sceneCache[idLower] = std::move(actions));
+			return actions;
 		}
+
 	}
 
 	void SetRoot(const std::string& root)
@@ -137,6 +130,7 @@ namespace OInf::SceneData
 
 		ActionMap          actions;
 		PathMap            scenes;
+		std::unordered_map<std::string, std::vector<SceneAction>> sceneCache;
 		std::error_code    ec;
 		const fs::path     base(root);
 		const auto         opts = fs::directory_options::skip_permission_denied;
@@ -148,31 +142,34 @@ namespace OInf::SceneData
 		for (fs::recursive_directory_iterator it(base / "scenes", opts, ec), end; !ec && it != end; it.increment(ec)) {
 			if (it->is_regular_file(ec) && IsJson(it->path())) scenes[Lower(it->path().stem().string())] = it->path().string();
 		}
+		// Parse every scene while still on the indexer thread. The gameplay tick
+		// then performs lookups only; it never opens or parses scene JSON on a frame.
+		for (const auto& [id, path] : scenes) sceneCache.emplace(id, ParseSceneFile(path));
 
 		std::lock_guard lk(g_mutex);
 		g_actions = std::move(actions);
-		g_scenePaths = std::move(scenes);
-		g_sceneCache.clear();
+		g_sceneCache = std::move(sceneCache);
 		g_indexed = true;
+	}
+
+	bool IsIndexed()
+	{
+		std::lock_guard lk(g_mutex);
+		return g_indexed;
 	}
 
 	std::vector<CumTarget> GetCumTargets(const std::string& sceneID, int orgasmerPos)
 	{
-		bool needIndex;
-		{
-			std::lock_guard lk(g_mutex);
-			needIndex = !g_indexed;
-		}
-		if (needIndex) BuildIndex();
-
 		std::vector<CumTarget> result;
 		std::lock_guard        lk(g_mutex);
+		if (!g_indexed) return result;
 
-		auto* actions = LoadScene(Lower(sceneID));
-		if (!actions) return result;
+		auto it = g_sceneCache.find(Lower(sceneID));
+		if (it == g_sceneCache.end()) return result;
+		const auto& actions = it->second;
 
-		for (size_t i = 0; i < actions->size(); ++i) {
-			const auto& a = (*actions)[i];
+		for (size_t i = 0; i < actions.size(); ++i) {
+			const auto& a = actions[i];
 			auto        dit = g_actions.find(a.type);
 			if (dit == g_actions.end()) continue;
 
@@ -191,7 +188,7 @@ namespace OInf::SceneData
 	size_t SceneCount()
 	{
 		std::lock_guard lk(g_mutex);
-		return g_scenePaths.size();
+		return g_sceneCache.size();
 	}
 
 	size_t ActionCount()

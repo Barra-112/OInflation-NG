@@ -12,7 +12,7 @@
     },
     "commonlib": {
       "name": "commonlib",
-      "revision": "3dd2ae7aca879cda9e74963f658e95024fd65506",
+      "revision": "10cca701d8f451d2c94b698224467749ede44b9c",
       "repository": "https://github.com/alandtse/CommonLibSSE-NG.git",
       "adapter": "source-v2"
     },
