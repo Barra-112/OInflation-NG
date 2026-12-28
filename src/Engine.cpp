@@ -128,6 +128,7 @@ namespace OInf
 				if (hasAny) {
 					st.phase = Phase::InScene;
 					st.dripPending = true;
+					st.order = ++_pulse;
 				} else {
 					_actors.erase(receiver);
 				}
@@ -136,6 +137,7 @@ namespace OInf
 
 			st.phase = Phase::InScene;
 			st.dripPending = true;
+			st.order = ++_pulse;
 
 			if (smooth) {
 				// SLIF NG slides to the new size by itself: send the final value once. The "spurts" become the length of the slide.
@@ -515,6 +517,34 @@ namespace OInf
 		}
 
 
+	}
+
+	std::uint32_t Engine::OrgasmPulse() const
+	{
+		std::lock_guard lk(_mutex);
+		return _pulse;
+	}
+
+	std::vector<ActorView> Engine::Snapshot(double now, const Settings& s) const
+	{
+		std::lock_guard        lk(_mutex);
+		std::vector<ActorView> out;
+		out.reserve(_actors.size());
+		for (const auto& [id, st] : _actors) {
+			ActorView v;
+			v.actorID = id;
+			v.order = st.order;
+			v.fill = FillOf(st, s);
+			v.inScene = st.phase == Phase::InScene;
+			if (st.phase == Phase::Hold || st.phase == Phase::Deflate) v.secondsLeft = std::max(0.0, st.endTime - now);
+			const auto& slots = s.SlotsFor(st.male);
+			for (std::size_t i = 0; i < slots.size() && i < st.values.size(); ++i) {
+				if (!slots[i].Active()) continue;
+				v.parts.push_back({ slots[i].Label(), std::clamp(st.values[i] / (slots[i].maxSize / 100.0f), 0.0f, 1.0f) });
+			}
+			out.push_back(std::move(v));
+		}
+		return out;
 	}
 
 	void Engine::RemoveAll()

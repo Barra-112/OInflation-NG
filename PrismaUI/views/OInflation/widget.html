@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:transparent;overflow:hidden;font-family:"Segoe UI",sans-serif;user-select:none}
+  #w{position:absolute;width:220px;transform-origin:0 0;opacity:0;color:#f3ecef;transition-property:opacity;pointer-events:none}
+  .card{background:rgba(20,16,20,.82);border-radius:12px;padding:8px 10px;border:1px solid rgba(255,255,255,.08)}
+  #w.edit{pointer-events:auto;cursor:move}
+  #w.edit .card{border-color:#e78aa8}
+  .row{display:flex;align-items:center;padding:4px 0}
+  .info{flex:1;min-width:0}
+  .name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sub{font-size:11px;color:#b9aab1}
+  .ring{width:38px;height:38px;margin-right:9px;flex:none}
+  .ring circle{fill:none;stroke-width:4}
+  .ring text{fill:#f3ecef;font-size:11px;font-weight:600;text-anchor:middle}
+  .bar{height:5px;border-radius:3px;background:rgba(255,255,255,.12);margin:3px 0;overflow:hidden}
+  .bar i{display:block;height:100%;background:#e78aa8;transition:width .6s}
+  .part{display:flex;font-size:10px;color:#b9aab1;align-items:center}
+  .part span{width:62px;overflow:hidden;white-space:nowrap}
+  .part .bar{flex:1;height:3px}
+  .part b{width:30px;text-align:right;font-weight:400}
+  .parts{display:flex;flex-wrap:wrap;justify-content:space-between}
+  .parts .part{width:100%}
+  #w.wide{width:400px}
+  #w.wide .parts .part{width:48%}
+  #tools{display:none;justify-content:space-between;margin-top:6px}
+  #w.edit #tools{display:flex}
+  button{background:#3a2d35;color:#f3ecef;border:0;border-radius:6px;font-size:11px;padding:4px 7px;cursor:pointer}
+  button:hover{background:#e78aa8;color:#1a1216}
+</style>
+</head>
+<body>
+<div id="w">
+  <div class="card">
+    <div id="list"></div>
+    <div id="tools">
+      <button data-a="percent" title="Percent / words">%</button>
+      <button data-a="style" title="Ring / bar">◐</button>
+      <button data-a="parts" title="Body parts">≡</button>
+      <button data-a="cards" title="Actor cards">1</button>
+      <button data-a="fade" title="Opacity">◌</button>
+      <button data-a="small">−</button>
+      <button data-a="big">+</button>
+      <button data-a="done" title="Done">✓</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var w = document.getElementById('w'), list = document.getElementById('list');
+  var st = null, drag = null, rows = [], layout = '';
+  var SAMPLE = [{name: 'Preview', fill: 60, scene: false, left: 150, parts: [['Belly', 70], ['Breasts', 50]]}];
+
+  function word(f) { return f <= 0 ? 'Empty' : f < 30 ? 'Slight' : f < 65 ? 'Filled' : f < 95 ? 'Full' : 'Max'; }
+  function time(s) { var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+  function el(tag, cls, parent) { var e = document.createElement(tag); if (cls) e.className = cls; parent.appendChild(e); return e; }
+  function ring(parent) {
+    var ns = 'http://www.w3.org/2000/svg';
+    function mk(t, a, p) { var e = document.createElementNS(ns, t); for (var k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; }
+    var s = mk('svg', {'class': 'ring', viewBox: '0 0 38 38'}, parent);
+    mk('circle', {cx: 19, cy: 19, r: 16, stroke: 'rgba(255,255,255,.12)'}, s);
+    var arc = mk('circle', {cx: 19, cy: 19, r: 16, stroke: '#e78aa8', 'stroke-dasharray': '100.5', 'stroke-dashoffset': '100.5', transform: 'rotate(-90 19 19)'}, s);
+    arc.style.transition = 'stroke-dashoffset .6s';
+    return {arc: arc, text: mk('text', {x: 19, y: 23}, s)};
+  }
+  // The elements are rebuilt only when the layout changes, so the bars can animate
+  function build(actors) {
+    list.innerHTML = ''; rows = [];
+    if (!actors.length) { el('div', 'sub', list).textContent = 'No inflation'; return; }
+    actors.forEach(function (a) {
+      var r = {parts: []}, row = el('div', 'row', list);
+      if (st.style === 0) r.ring = ring(row);
+      var info = el('div', 'info', row);
+      r.name = el('div', 'name', info);
+      r.sub = el('div', 'sub', info);
+      if (st.style === 1) r.bar = el('i', '', el('div', 'bar', info));
+      var box = st.parts ? el('div', 'parts', info) : null;
+      if (box) a.parts.forEach(function () {
+        var p = el('div', 'part', box), label = el('span', '', p), fill = el('i', '', el('div', 'bar', p));
+        r.parts.push({label: label, fill: fill, num: el('b', '', p)});
+      });
+      rows.push(r);
+    });
+  }
+  function fill(actors) {
+    actors.forEach(function (a, i) {
+      var r = rows[i], status = a.scene ? 'In scene' : a.left >= 0 ? 'Normal in ' + time(a.left) : a.fill > 0 ? 'Holding' : 'Normal';
+      r.name.textContent = a.name;
+      var amount = st.percent ? a.fill + '%' : word(a.fill);
+      r.sub.textContent = (st.style === 1 || !st.percent ? amount + ' · ' : '') + status;
+      if (r.ring) { r.ring.arc.setAttribute('stroke-dashoffset', 100.5 * (1 - a.fill / 100)); r.ring.text.textContent = st.percent ? a.fill : ''; }
+      if (r.bar) r.bar.style.width = a.fill + '%';
+      r.parts.forEach(function (p, j) {
+        p.label.textContent = a.parts[j][0]; p.fill.style.width = a.parts[j][1] + '%';
+        p.num.textContent = st.percent ? a.parts[j][1] + '%' : '';
+      });
+    });
+  }
+  // shrinks by itself if a long list would not fit on the screen
+  function k() { return Math.min(st.scale * window.innerHeight / 1080 * 1.15, window.innerHeight * 0.95 / Math.max(1, w.offsetHeight)); }
+  function place() {
+    var s = k();
+    w.style.transform = 'scale(' + s + ')';
+    w.style.left = Math.max(0, window.innerWidth - w.offsetWidth * s) * st.x / 100 + 'px';
+    w.style.top = Math.max(0, window.innerHeight - w.offsetHeight * s) * st.y / 100 + 'px';
+  }
+  function render() {
+    var actors = st.actors.length ? st.actors : st.sample ? SAMPLE : [];
+    var key = [st.style, st.parts, actors.map(function (a) { return a.parts.length; })].join('|');
+    if (key !== layout) { layout = key; build(actors); }
+    fill(actors);
+    document.querySelector('[data-a=cards]').textContent = '×' + st.cards;
+    var wide = st.parts && actors.some(function (a) { return a.parts.length > 8; });  // long lists use two columns
+    w.className = (st.edit ? 'edit ' : '') + (wide ? 'wide' : '');
+    w.style.transitionDuration = (st.visible ? st.fadeIn : st.fadeOut) + 's';
+    place();
+    w.style.opacity = st.visible ? st.opacity : 0;
+  }
+  function save() {
+    window.oiEvent && window.oiEvent([st.x.toFixed(2), st.y.toFixed(2), st.scale.toFixed(2), Math.round(st.opacity * 100),
+      st.percent ? 1 : 0, st.parts ? 1 : 0, st.style, st.cards].join(','));
+  }
+  function done() { drag = null; save(); window.oiEvent && window.oiEvent('done'); }
+  function resize(d) { st.scale = Math.min(2.5, Math.max(0.5, st.scale + d)); render(); save(); }
+
+  window.oiState = function (json) {
+    var next = JSON.parse(json);
+    if (drag && st) { next.x = st.x; next.y = st.y; }
+    st = next; render();
+  };
+  w.addEventListener('mousedown', function (e) {
+    if (!st || !st.edit || e.target.tagName === 'BUTTON' || e.button !== 0) return;
+    drag = {dx: e.clientX - w.offsetLeft, dy: e.clientY - w.offsetTop};
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    var s = k(), fx = window.innerWidth - w.offsetWidth * s, fy = window.innerHeight - w.offsetHeight * s;
+    st.x = Math.min(100, Math.max(0, (e.clientX - drag.dx) / Math.max(1, fx) * 100));
+    st.y = Math.min(100, Math.max(0, (e.clientY - drag.dy) / Math.max(1, fy) * 100));
+    place();
+  });
+  window.addEventListener('mouseup', function () { if (drag) { drag = null; save(); } });
+  window.addEventListener('wheel', function (e) { if (st && st.edit) resize(e.deltaY < 0 ? 0.1 : -0.1); });
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); if (st && st.edit) done(); });
+  window.addEventListener('keydown', function (e) {
+    var f = {59: 112, 60: 113, 61: 114, 62: 115, 63: 116, 64: 117, 65: 118, 66: 119, 67: 120, 68: 121, 87: 122, 88: 123};
+    if (st && st.edit && (e.keyCode === 27 || e.keyCode === f[st.editKey])) done();
+  });
+  document.getElementById('tools').addEventListener('click', function (e) {
+    var a = e.target.getAttribute('data-a');
+    if (!a || !st) return;
+    if (a === 'done') return done();
+    if (a === 'small') return resize(-0.1);
+    if (a === 'big') return resize(0.1);
+    if (a === 'percent') st.percent = !st.percent;
+    if (a === 'style') st.style = st.style ? 0 : 1;
+    if (a === 'parts') st.parts = !st.parts;
+    if (a === 'cards') st.cards = st.cards % 6 + 1;
+    if (a === 'fade') st.opacity = st.opacity <= 0.45 ? 1 : st.opacity - 0.15;
+    render(); save();
+  });
+})();
+</script>
+</body>
+</html>

@@ -86,6 +86,20 @@ namespace OInf::Config
 			s.cryStartFill = ClampFinite(s.cryStartFill, 0.0f, 100.0f, 30.0f);
 			s.cryMaxIntensity = ClampFinite(s.cryMaxIntensity, 0.0f, 100.0f, 80.0f);
 			s.crySeconds = ClampFinite(s.crySeconds, 1.0f, 600.0f, 30.0f);
+			auto& w = s.widget;
+			w.mode = std::clamp(w.mode, 0, 2);
+			w.style = std::clamp(w.style, 0, 1);
+			w.maxActors = std::clamp(w.maxActors, 1, 6);
+			w.maxParts = std::clamp(w.maxParts, 0, 64);
+			w.seconds = ClampFinite(w.seconds, 1.0f, 120.0f, 8.0f);
+			w.x = ClampFinite(w.x, 0.0f, 100.0f, 3.0f);
+			w.y = ClampFinite(w.y, 0.0f, 100.0f, 40.0f);
+			w.scale = ClampFinite(w.scale, 0.5f, 2.5f, 1.0f);
+			w.opacity = ClampFinite(w.opacity, 20.0f, 100.0f, 90.0f);
+			w.fadeIn = ClampFinite(w.fadeIn, 0.0f, 5.0f, 0.4f);
+			w.fadeOut = ClampFinite(w.fadeOut, 0.0f, 5.0f, 0.8f);
+			w.toggleKey = std::clamp(w.toggleKey, 0, 255);
+			w.editKey = std::clamp(w.editKey, 0, 255);
 			int mode = std::clamp((int)s.amountMode, 0, 1);  // old value 2 (OCum) becomes Random
 			s.amountMode = (AmountMode)mode;
 			auto fix = [](MorphSlot& m) {
@@ -143,6 +157,13 @@ namespace OInf::Config
 		o << "\n; UseSlifRamp: smooth transitions through SLIF NG (needs Incremental Inflation ON in SLIF NG)\n";
 		o << "UseSlifRamp=" << s.useSlifRamp << "\n";
 		o << "SlifGlideSeconds=" << s.slifGlideSeconds << "\n";
+		const auto& w = s.widget;
+		o << "\n[Widget]\n; Mode: 0 = after ejaculation, 1 = always, 2 = hotkey only. Keys are keyboard scan codes (0 = none)\n";
+		o << "Enabled=" << w.enabled << "\nMode=" << w.mode << "\nKeepVisible=" << w.keepVisible << "\nHideWithHud=" << w.hideWithHud
+		  << "\nSeconds=" << w.seconds << "\nPercent=" << w.percent << "\nParts=" << w.parts << "\nStyle=" << w.style
+		  << "\nMaxActors=" << w.maxActors << "\nMaxSliders=" << w.maxParts << "\nX=" << w.x << "\nY=" << w.y << "\nScale=" << w.scale
+		  << "\nOpacity=" << w.opacity << "\nFadeIn=" << w.fadeIn << "\nFadeOut=" << w.fadeOut
+		  << "\nToggleKey=" << w.toggleKey << "\nEditKey=" << w.editKey << "\n";
 		o << "\n[Lists]\n; How many slots each list has. Target: 0 = slider by name, 1 = belly, 2 = breasts, 3 = butt, 4 = scrotum\n";
 		o << "WomenCount=" << s.slots.size() << "\n";
 		o << "MenCount=" << s.maleSlots.size() << "\n";
@@ -222,6 +243,15 @@ namespace OInf::Config
 		F("LactisMaxIntensity", s.lactisMaxIntensity);
 		B("LactisDrip", s.lactisDrip);
 
+		auto WB = [&](const char* k, bool& v) { if (auto p = get("Widget", k)) v = ToBool(*p, v); };
+		auto WF = [&](const char* k, float& v) { if (auto p = get("Widget", k)) v = ToFloat(*p, v); };
+		auto WI = [&](const char* k, int& v) { if (auto p = get("Widget", k)) v = ToInt(*p, v); };
+		auto& w = s.widget;
+		WB("Enabled", w.enabled); WI("Mode", w.mode); WB("KeepVisible", w.keepVisible); WB("HideWithHud", w.hideWithHud);
+		WF("Seconds", w.seconds); WB("Percent", w.percent); WB("Parts", w.parts); WI("Style", w.style);
+		WI("MaxActors", w.maxActors); WI("MaxSliders", w.maxParts); WF("X", w.x); WF("Y", w.y); WF("Scale", w.scale); WF("Opacity", w.opacity);
+		WF("FadeIn", w.fadeIn); WF("FadeOut", w.fadeOut); WI("ToggleKey", w.toggleKey); WI("EditKey", w.editKey);
+
 		auto readSlot = [&](const std::string& sec) {
 			MorphSlot m;  // empty unless the file says otherwise
 			if (auto p = get(sec, "Target")) m.target = (Target)ToInt(*p, 0);
@@ -264,6 +294,15 @@ namespace OInf::Config
 	{
 		std::lock_guard lk(g_mutex);
 		g_settings = s;
+		Sanitize(g_settings);
+		g_dirty = true;
+	}
+
+	void ReplaceWidget(const WidgetSettings& w)
+	{
+		std::lock_guard lk(g_mutex);
+		if (g_settings.widget == w) return;
+		g_settings.widget = w;
 		Sanitize(g_settings);
 		g_dirty = true;
 	}

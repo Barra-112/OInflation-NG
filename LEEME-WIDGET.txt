@@ -1,0 +1,17 @@
+WIDGET DE OINFLATION-NG
+
+1. Descomprime este zip: es el proyecto completo.
+2. Compila con ClibDT como siempre.
+3. En la carpeta de tu mod (la de MO2) deben quedar:
+     SKSE\Plugins\OInflationNG.dll
+     PrismaUI\views\OInflation\widget.html     <- copia esta carpeta a mano
+4. Instala el mod PrismaUI (desde Nexus). No necesitas iWant Widgets.
+5. En el juego: SKSE Menu Framework > OInflation > Widget.
+
+CONTROLES
+  F10  mostrar / ocultar
+  F11  modo mover: arrastra con el raton, rueda = tamano
+       botones: % (numeros o palabras), circulo o barra, partes, xN (cuantas tarjetas), opacidad, - + , listo
+       para salir: el boton de listo, Esc, F11 o clic derecho
+  Las teclas se pueden cambiar en el menu.
+  "Move with the mouse" desde el menu: cierra el menu y el modo mover empieza.

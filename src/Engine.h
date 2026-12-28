@@ -68,6 +68,22 @@ namespace OInf
 		std::vector<float>            values;
 	};
 
+	// Read-only picture of one inflated actor, for the on-screen widget
+	struct ActorView
+	{
+		struct Part
+		{
+			std::string label;
+			float       fill{ 0.0f };  // 0 .. 1
+		};
+		std::uint32_t     actorID{ 0 };
+		std::uint32_t     order{ 0 };  // higher = inflated more recently
+		float             fill{ 0.0f };
+		bool              inScene{ false };
+		double            secondsLeft{ -1.0 };  // -1 = no deflation running
+		std::vector<Part> parts;
+	};
+
 	class Engine
 	{
 	public:
@@ -79,6 +95,10 @@ namespace OInf
 		bool   HasWork() const;                          // false = nothing to do, Tick() can be skipped
 		double SecondsUntilNextWork(double now) const;   // how long the worker may sleep before the next Tick() is useful
 		void Tick(double nowSeconds, const Settings& settings);
+
+		// widget
+		std::vector<ActorView> Snapshot(double now, const Settings& settings) const;
+		std::uint32_t          OrgasmPulse() const;  // grows with every ejaculation that inflates somebody
 
 		// menu / save game
 		void                     RemoveAll();
@@ -103,6 +123,7 @@ namespace OInf
 			double                        nextCry{ 0.0 };      // when the tears are renewed next
 			bool                          cried{ false };      // we made her cry (so we may stop it)
 			bool                          leaking{ false };    // we made her leak milk (so we may stop it)
+			std::uint32_t                 order{ 0 };          // pulse number of the last ejaculation received
 			bool                          dripPending{ false };  // an orgasm inflated her: one drop is due
 			std::vector<float>            sent;                // last value sent per slot (-1 = never)
 			// deflation timeline (valid in Hold / Deflate)
@@ -157,6 +178,7 @@ namespace OInf
 		std::map<std::uint32_t, ActorState> _actors;
 		std::vector<OrgasmInfo>             _pending;
 		std::vector<Step>                   _steps;
+		std::uint32_t                       _pulse{ 0 };
 		double                              _nextPoll{ 0.0 };
 		double                              _nextSync{ 0.0 };
 

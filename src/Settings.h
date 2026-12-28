@@ -73,8 +73,35 @@ namespace OInf
 		return h == 0 ? 1u : h;
 	}
 
+	// On-screen status widget (drawn with PrismaUI)
+	struct WidgetSettings
+	{
+		bool  enabled{ true };
+		int   mode{ 0 };            // 0 = after ejaculation, 1 = always, 2 = only with the hotkey
+		bool  keepVisible{ true };   // keep the last inflated actor on screen
+		bool  hideWithHud{ false };  // scene mods often hide the HUD, so this is off by default
+		float seconds{ 8.0f };      // how long it stays after an ejaculation
+		bool  percent{ true };      // numbers or words
+		int   maxParts{ 0 };         // sliders listed per card; 0 = all
+		bool  parts{ false };       // one line per body part
+		int   style{ 0 };           // 0 = ring, 1 = bar
+		int   maxActors{ 1 };        // actor cards, most recently inflated first
+		float x{ 3.0f };            // position, percent of the free screen space
+		float y{ 40.0f };
+		float scale{ 1.0f };
+		float opacity{ 90.0f };     // percent
+		float fadeIn{ 0.4f };       // seconds
+		float fadeOut{ 0.8f };
+		int   toggleKey{ 0x44 };    // keyboard scan codes; 0 = none (F10 / F11)
+		int   editKey{ 0x57 };
+
+		bool operator==(const WidgetSettings&) const = default;
+	};
+
 	struct Settings
 	{
+		WidgetSettings widget;
+
 		// general
 		bool       enabled{ true };
 		bool       npcScenes{ false };       // also react to scenes that do not include the player
@@ -141,6 +168,7 @@ namespace OInf
 		void     Load(const std::string& path);
 		void     SaveIfDirty();               // call it from time to time (cheap if nothing changed)
 		void     ResetDefaults();
+		void     ReplaceWidget(const WidgetSettings& w);  // stores only the widget part
 
 		// Picks up edits made to the .ini by hand while the game runs (also keeps the menu and the file in step).
 		struct ReloadResult

@@ -7,6 +7,7 @@
 #include "Runtime.h"
 #include "Settings.h"
 #include "UI.h"
+#include "Widget.h"
 
 // The menu has three practical pages: General, Morphs, and Effects.
 namespace OInf::UI
@@ -14,6 +15,8 @@ namespace OInf::UI
 	namespace
 	{
 		using namespace ImGuiMCP;
+
+		bool g_preview = false;
 
 		void Tip(const char* text)
 		{
@@ -332,6 +335,86 @@ namespace OInf::UI
 		}
 
 
+		// ======================= WIDGET =======================
+		struct KeyName
+		{
+			int         code;
+			const char* name;
+		};
+		constexpr KeyName kKeys[] = {
+			{ 0, "None" }, { 0x3B, "F1" }, { 0x3C, "F2" }, { 0x3D, "F3" }, { 0x3E, "F4" }, { 0x3F, "F5" }, { 0x40, "F6" },
+			{ 0x41, "F7" }, { 0x42, "F8" }, { 0x43, "F9" }, { 0x44, "F10" }, { 0x57, "F11" }, { 0x58, "F12" },
+			{ 0xD2, "Insert" }, { 0xC7, "Home" }, { 0xCF, "End" }, { 0xC9, "Page Up" }, { 0xD1, "Page Down" },
+			{ 0x37, "Numpad *" }, { 0x4A, "Numpad -" }, { 0x4E, "Numpad +" }, { 0x52, "Numpad 0" }
+		};
+
+		void KeyCombo(const char* label, int& code)
+		{
+			const char* current = "Custom (set in the .ini)";
+			for (const auto& k : kKeys) {
+				if (k.code == code) current = k.name;
+			}
+			if (BeginCombo(label, current)) {
+				for (const auto& k : kKeys) {
+					if (Selectable(k.name, k.code == code)) code = k.code;
+				}
+				EndCombo();
+			}
+		}
+
+		void __stdcall RenderWidget()
+		{
+			WidgetSettings w = Config::Copy().widget;
+
+			InstalledLine(Widget::Available(), "PrismaUI", "MISSING (needed only for the widget)");
+			Checkbox("Show the widget", &w.enabled);
+
+			SeparatorText("When it appears");
+			RadioButton("After ejaculation", &w.mode, 0);
+			SameLine();
+			RadioButton("Always", &w.mode, 1);
+			SameLine();
+			RadioButton("Hotkey only", &w.mode, 2);
+			if (w.mode == 0) {
+				SliderFloat("Seconds on screen", &w.seconds, 1.0f, 120.0f, "%.0f");
+				Checkbox("Keep the last inflated actor on screen", &w.keepVisible);
+			}
+			Checkbox("Hide when the game HUD is hidden", &w.hideWithHud);
+			if (Button("Show / hide now")) Widget::ToggleVisible();
+			SameLine();
+			if (Button("Move with the mouse")) Widget::StartEdit();
+			Tip("Close this menu, then drag the widget. Mouse wheel = size. Esc or the check button = done.");
+
+			SeparatorText("What it shows");
+			Checkbox("Percentages (off = words)", &w.percent);
+			Checkbox("One line per body part", &w.parts);
+			if (w.parts) {
+				SliderInt("Sliders per card (0 = all)", &w.maxParts, 0, 64);
+				Tip("Shows the first sliders of your list, in the same order as in the menu.");
+			}
+			RadioButton("Ring", &w.style, 0);
+			SameLine();
+			RadioButton("Bar", &w.style, 1);
+			SliderInt("Actor cards", &w.maxActors, 1, 6);
+
+			SeparatorText("Position and look");
+			Checkbox("Preview (sample data)", &g_preview);
+			SliderFloat("Horizontal", &w.x, 0.0f, 100.0f, "%.0f%%");
+			SliderFloat("Vertical", &w.y, 0.0f, 100.0f, "%.0f%%");
+			SliderFloat("Size", &w.scale, 0.5f, 2.5f, "%.2f");
+			SliderFloat("Opacity", &w.opacity, 20.0f, 100.0f, "%.0f%%");
+			SliderFloat("Fade in (s)", &w.fadeIn, 0.0f, 5.0f, "%.1f");
+			SliderFloat("Fade out (s)", &w.fadeOut, 0.0f, 5.0f, "%.1f");
+
+			SeparatorText("Hotkeys");
+			KeyCombo("Show / hide", w.toggleKey);
+			KeyCombo("Move / edit", w.editKey);
+
+			if (Button("Reset widget")) w = WidgetSettings{};
+
+			Config::ReplaceWidget(w);
+			if (g_preview) Widget::Preview();
+		}
 	}
 
 	void Register()
@@ -344,5 +427,6 @@ namespace OInf::UI
 		SKSEMenuFramework::AddSectionItem("General", RenderGeneral);
 		SKSEMenuFramework::AddSectionItem("Morphs", RenderMorphs);
 		SKSEMenuFramework::AddSectionItem("Effects", RenderEffects);
+		SKSEMenuFramework::AddSectionItem("Widget", RenderWidget);
 	}
 }
