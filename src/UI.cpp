@@ -128,6 +128,7 @@ namespace OInf::UI
 			if (Button("Reset to defaults")) {
 				Runtime::GetEngine().RemoveAll();
 				Config::ResetDefaults();
+				Widget::ApplySettings(Config::Copy());
 				return;
 			}
 
