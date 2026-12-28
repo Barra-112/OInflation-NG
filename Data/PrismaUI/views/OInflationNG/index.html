@@ -46,7 +46,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:7px
    </div>
   </header>
   <div id="list"><div class="empty">Waiting for inflation activity…</div></div>
-  <footer><span id="count">0 characters</span><span><button id="manageHidden">Hidden</button> <button id="all">Show all</button></span></footer><div id="hiddenList" style="display:none;padding:7px;border-top:1px solid var(--line)"></div>
+  <footer><span id="count">0 characters</span><span><button id="manageHidden">Hidden</button> <button id="hideAll">Hide all</button> <button id="all">Show all</button></span></footer><div id="hiddenList" style="display:none;padding:7px;border-top:1px solid var(--line)"></div>
  </section>
  <button id="restore">◉ OInflation · Show HUD</button>
 </div>
@@ -72,6 +72,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:7px
  list.addEventListener('change',e=>{const id=e.target?.dataset?.hide;if(id){hidden.add(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
  hiddenList.addEventListener('click',e=>{const id=e.target?.dataset?.show;if(id){hidden.delete(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
  document.getElementById('manageHidden').onclick=()=>{hiddenList.style.display=hiddenList.style.display==='none'?'block':'none'};
+ document.getElementById('hideAll').onclick=()=>{actors.forEach(a=>hidden.add(a.id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()};
  document.getElementById('all').onclick=()=>{hidden.clear();localStorage.setItem('oinf-hidden','[]');render()};
  document.getElementById('compact').onclick=()=>{compact=!compact;localStorage.setItem('oinf-compact',compact?'1':'0');apply()};
  document.getElementById('percent').onclick=()=>{noPercent=!noPercent;localStorage.setItem('oinf-percent',noPercent?'0':'1');apply()};
