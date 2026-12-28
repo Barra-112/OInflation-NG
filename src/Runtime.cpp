@@ -708,6 +708,7 @@ namespace OInf::Runtime
 
 	void OnPostLoad()
 	{
+		Widget::Initialize();
 		Config::Load("Data/SKSE/Plugins/OInflation.ini");
 
 		// Is SLIF NG there?
@@ -730,7 +731,6 @@ namespace OInf::Runtime
 
 	void OnDataLoaded()
 	{
-		Widget::Initialize();
 		PPA::Install();
 		logger::info("OInflation: OStim {}", OStimAPI::Get() ? "found" : "NOT found (it must be OStim Standalone, recent version)");
 
