@@ -44,7 +44,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:7px
    </div>
   </header>
   <div id="list"><div class="empty">Waiting for inflation activity…</div></div>
-  <footer><span id="count">0 characters</span><button id="all">Show all</button></footer>
+  <footer><span id="count">0 characters</span><span><button id="manageHidden">Hidden</button> <button id="all">Show all</button></span></footer><div id="hiddenList" style="display:none;padding:7px;border-top:1px solid var(--line)"></div>
  </section>
  <button id="restore">◉ OInflation · Show HUD</button>
 </div>
@@ -55,17 +55,21 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:7px
  let actors=[], compact=localStorage.getItem('oinf-compact')==='1', noPercent=localStorage.getItem('oinf-percent')==='0';
  let scale=Math.min(1.25,Math.max(.75,Number(localStorage.getItem('oinf-scale')||1)));
  const saved=JSON.parse(localStorage.getItem('oinf-position')||'null');
+ const hiddenList=document.getElementById('hiddenList');
  if(saved){root.style.left=saved.x+'px';root.style.top=saved.y+'px';root.style.right='auto'}
  function apply(){root.classList.toggle('compact',compact);root.classList.toggle('no-percent',noPercent);root.style.setProperty('--scale',scale)}
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function render(){
   const visible=actors.filter(a=>!hidden.has(a.id));
   document.getElementById('count').textContent=visible.length+' / '+actors.length+' characters';
-  if(!visible.length){list.innerHTML='<div class="empty">'+(actors.length?'All characters hidden':'Waiting for inflation activity…')+'</div>';return}
-  list.innerHTML=visible.map(a=>'<article class="actor"><div class="top"><div class="name">'+esc(a.name)+'</div><div class="percent">'+Math.round(a.fill)+'%</div></div><div class="phase">'+esc(a.phase)+'</div><div class="track"><div class="fill" style="width:'+Math.max(0,Math.min(100,a.fill))+'%"></div></div><div class="actor-actions"><span>FormID · '+a.id.toString(16).toUpperCase()+'</span><label><input type="checkbox" data-hide="'+a.id+'"> Hide</label></div></article>').join('');
+  const hiddenActors=actors.filter(a=>hidden.has(a.id));
+  hiddenList.innerHTML=hiddenActors.length?hiddenActors.map(a=>'<div style="display:flex;justify-content:space-between;gap:8px;padding:5px;color:var(--muted)"><span>'+esc(a.name)+'</span><button data-show="'+a.id+'">Show</button></div>').join(''):'<div class="empty">No hidden characters</div>';
+  if(!visible.length){list.innerHTML='<div class="empty">'+(actors.length?'All characters hidden':'Waiting for inflation activity…')+'</div>'} else list.innerHTML=visible.map(a=>'<article class="actor"><div class="top"><div class="name">'+esc(a.name)+'</div><div class="percent">'+Math.round(a.fill)+'%</div></div><div class="phase">'+esc(a.phase)+'</div><div class="track"><div class="fill" style="width:'+Math.max(0,Math.min(100,a.fill))+'%"></div></div><div class="actor-actions"><span>FormID · '+a.id.toString(16).toUpperCase()+'</span><label><input type="checkbox" data-hide="'+a.id+'"> Hide</label></div></article>').join('');
  }
  window.setActors=data=>{try{actors=(data.actors||[]).map(a=>({id:Number(a.id),name:String(a.name||'Unknown'),fill:Number(a.fill)||0,phase:String(a.phase||'')}));render()}catch(e){console.warn('OInflation HUD payload error',e)}};
  list.addEventListener('change',e=>{const id=e.target?.dataset?.hide;if(id){hidden.add(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
+ hiddenList.addEventListener('click',e=>{const id=e.target?.dataset?.show;if(id){hidden.delete(Number(id));localStorage.setItem('oinf-hidden',JSON.stringify([...hidden]));render()}});
+ document.getElementById('manageHidden').onclick=()=>{hiddenList.style.display=hiddenList.style.display==='none'?'block':'none'};
  document.getElementById('all').onclick=()=>{hidden.clear();localStorage.setItem('oinf-hidden','[]');render()};
  document.getElementById('compact').onclick=()=>{compact=!compact;localStorage.setItem('oinf-compact',compact?'1':'0');apply()};
  document.getElementById('percent').onclick=()=>{noPercent=!noPercent;localStorage.setItem('oinf-percent',noPercent?'0':'1');apply()};
