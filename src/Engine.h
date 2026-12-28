@@ -93,6 +93,7 @@ namespace OInf
 		bool   HasWork() const;                          // false = nothing to do, Tick() can be skipped
 		double SecondsUntilNextWork(double now) const;   // how long the worker may sleep before the next Tick() is useful
 		void Tick(double nowSeconds, const Settings& settings);
+		WidgetSnapshot GetWidgetSnapshot(const Settings& settings) const;
 
 		// menu / save game
 		void                     RemoveAll();
