@@ -110,41 +110,154 @@ namespace OInf::Runtime
 			}
 		}
 
-		// Sends one value to SLIF NG (main thread). Bones go through SLIF_Main.inflate, sliders through SLIF_Morph.morph.
-		void DispatchWrite(RE::BSScript::Internal::VirtualMachine* vm, RE::Actor* actor, const char* modName, const MorphWrite& m)
+		// SLIF NG exposes morphMultiple/inflateMultiple with the same pinned
+		// argument contract as the single-target calls. Build real Papyrus arrays
+		// here so one actor update crosses the VM boundary once per target kind.
+		using ScriptArray = RE::BSTSmartPointer<RE::BSScript::Array>;
+
+		bool CreateStringArray(RE::BSScript::Internal::VirtualMachine* vm,
+			const std::vector<std::string>& values, ScriptArray& out)
 		{
+			if (!vm || values.empty()) return false;
+			if (!vm->CreateArray(RE::BSScript::TypeInfo::RawType::kStringArray,
+				RE::BSFixedString(""), static_cast<std::uint32_t>(values.size()), out)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < values.size(); ++i) {
+				(*out)[i].SetString(values[i]);
+			}
+			return true;
+		}
+
+		bool CreateFloatArray(RE::BSScript::Internal::VirtualMachine* vm,
+			const std::vector<float>& values, ScriptArray& out)
+		{
+			if (!vm || values.empty()) return false;
+			if (!vm->CreateArray(RE::BSScript::TypeInfo::RawType::kFloatArray,
+				RE::BSFixedString(""), static_cast<std::uint32_t>(values.size()), out)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < values.size(); ++i) {
+				(*out)[i].SetFloat(values[i]);
+			}
+			return true;
+		}
+
+		class MorphMultipleArguments final : public RE::BSScript::IFunctionArguments
+		{
+		public:
+			MorphMultipleArguments(RE::Actor* actor, ScriptArray names, ScriptArray values,
+				ScriptArray minimum, ScriptArray maximum, ScriptArray multiplier, ScriptArray increment) :
+				_actor(actor), _names(std::move(names)), _values(std::move(values)),
+				_minimum(std::move(minimum)), _maximum(std::move(maximum)),
+				_multiplier(std::move(multiplier)), _increment(std::move(increment))
+			{}
+
+			bool operator()(RE::BSScrapArray<RE::BSScript::Variable>& dst) const override
+			{
+				dst.resize(9);
+				dst[0].Pack(_actor);
+				dst[1].Pack(RE::BSFixedString(kSLIFModName));
+				dst[2].SetArray(_names);
+				dst[3].SetArray(_values);
+				dst[4].Pack(RE::BSFixedString(""));
+				dst[5].SetArray(_minimum);
+				dst[6].SetArray(_maximum);
+				dst[7].SetArray(_multiplier);
+				dst[8].SetArray(_increment);
+				return true;
+			}
+
+		private:
+			RE::Actor* _actor;
+			ScriptArray _names, _values, _minimum, _maximum, _multiplier, _increment;
+		};
+
+		class InflateMultipleArguments final : public RE::BSScript::IFunctionArguments
+		{
+		public:
+			InflateMultipleArguments(RE::Actor* actor, ScriptArray names, ScriptArray values,
+				ScriptArray minimum, ScriptArray maximum, ScriptArray multiplier, ScriptArray increment) :
+				_actor(actor), _names(std::move(names)), _values(std::move(values)),
+				_minimum(std::move(minimum)), _maximum(std::move(maximum)),
+				_multiplier(std::move(multiplier)), _increment(std::move(increment))
+			{}
+
+			bool operator()(RE::BSScrapArray<RE::BSScript::Variable>& dst) const override
+			{
+				dst.resize(11);
+				dst[0].Pack(_actor);
+				dst[1].Pack(RE::BSFixedString(kSLIFModName));
+				dst[2].SetArray(_names);
+				dst[3].SetArray(_values);
+				dst[4].Pack(static_cast<std::int32_t>(-1));
+				dst[5].Pack(static_cast<std::int32_t>(-1));
+				dst[6].Pack(RE::BSFixedString(""));
+				dst[7].SetArray(_minimum);
+				dst[8].SetArray(_maximum);
+				dst[9].SetArray(_multiplier);
+				dst[10].SetArray(_increment);
+				return true;
+			}
+
+		private:
+			RE::Actor* _actor;
+			ScriptArray _names, _values, _minimum, _maximum, _multiplier, _increment;
+		};
+
+		void DispatchMorphBatch(RE::BSScript::Internal::VirtualMachine* vm, RE::Actor* actor,
+			const std::vector<const MorphWrite*>& writes)
+		{
+			if (!vm || !actor || writes.empty()) return;
+			std::vector<std::string> names;
+			std::vector<float> values, minimum, maximum, multiplier, increment;
+			names.reserve(writes.size()); values.reserve(writes.size()); minimum.reserve(writes.size());
+			maximum.reserve(writes.size()); multiplier.reserve(writes.size()); increment.reserve(writes.size());
+			for (const auto* write : writes) {
+				names.push_back(write->name); values.push_back(write->value);
+				minimum.push_back(-100.0f); maximum.push_back(100.0f);
+				multiplier.push_back(-1.0f); increment.push_back(write->increment);
+			}
+			ScriptArray n, v, lo, hi, mult, inc;
+			if (!CreateStringArray(vm, names, n) || !CreateFloatArray(vm, values, v) ||
+				!CreateFloatArray(vm, minimum, lo) || !CreateFloatArray(vm, maximum, hi) ||
+				!CreateFloatArray(vm, multiplier, mult) || !CreateFloatArray(vm, increment, inc)) {
+				logger::error("OInflation: could not allocate Papyrus arrays for {} morph(s)", writes.size());
+				return;
+			}
+			auto* args = new MorphMultipleArguments(actor, std::move(n), std::move(v),
+				std::move(lo), std::move(hi), std::move(mult), std::move(inc));
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-			if (m.node) {
-				// body part (belly, breasts, butt, scrotum): SLIF NG translates it for the body of THIS actor
-				// inflate(Actor, modName, node, value, gender, perspective, oldModName, minimum, maximum, multiplier, increment)
-				auto args = RE::MakeFunctionArguments(
-					(RE::Actor*)actor,
-					RE::BSFixedString(modName),
-					RE::BSFixedString(m.name.c_str()),
-					(float)m.value,
-					(std::int32_t)-1,
-					(std::int32_t)-1,
-					RE::BSFixedString(""),
-					(float)-1.0f,
-					(float)-1.0f,
-					(float)-1.0f,
-					(float)m.increment);
-				vm->DispatchStaticCall("SLIF_Main", "inflate", args, callback);
-			} else {
-				// morph(Actor, modName, morphName, value, oldModName, minimum, maximum, multiplier, increment)
-				// min/max are widened to -100..100 so negative morphs are not cut at 0; -1.0 = "keep SLIF default".
-				// increment = how fast SLIF NG slides to the new value (only used if its incremental inflation is on)
-				auto args = RE::MakeFunctionArguments(
-					(RE::Actor*)actor,
-					RE::BSFixedString(modName),
-					RE::BSFixedString(m.name.c_str()),
-					(float)m.value,
-					RE::BSFixedString(""),
-					(float)-100.0f,
-					(float)100.0f,
-					(float)-1.0f,
-					(float)m.increment);
-				vm->DispatchStaticCall("SLIF_Morph", "morph", args, callback);
+			if (!vm->DispatchStaticCall("SLIF_Morph", "morphMultiple", args, callback)) {
+				logger::error("OInflation: SLIF_Morph.morphMultiple dispatch failed ({} morphs)", writes.size());
+			}
+		}
+
+		void DispatchNodeBatch(RE::BSScript::Internal::VirtualMachine* vm, RE::Actor* actor,
+			const std::vector<const MorphWrite*>& writes)
+		{
+			if (!vm || !actor || writes.empty()) return;
+			std::vector<std::string> names;
+			std::vector<float> values, minimum, maximum, multiplier, increment;
+			names.reserve(writes.size()); values.reserve(writes.size()); minimum.reserve(writes.size());
+			maximum.reserve(writes.size()); multiplier.reserve(writes.size()); increment.reserve(writes.size());
+			for (const auto* write : writes) {
+				names.push_back(write->name); values.push_back(write->value);
+				minimum.push_back(-1.0f); maximum.push_back(-1.0f);
+				multiplier.push_back(-1.0f); increment.push_back(write->increment);
+			}
+			ScriptArray n, v, lo, hi, mult, inc;
+			if (!CreateStringArray(vm, names, n) || !CreateFloatArray(vm, values, v) ||
+				!CreateFloatArray(vm, minimum, lo) || !CreateFloatArray(vm, maximum, hi) ||
+				!CreateFloatArray(vm, multiplier, mult) || !CreateFloatArray(vm, increment, inc)) {
+				logger::error("OInflation: could not allocate Papyrus arrays for {} node target(s)", writes.size());
+				return;
+			}
+			auto* args = new InflateMultipleArguments(actor, std::move(n), std::move(v),
+				std::move(lo), std::move(hi), std::move(mult), std::move(inc));
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+			if (!vm->DispatchStaticCall("SLIF_Main", "inflateMultiple", args, callback)) {
+				logger::error("OInflation: SLIF_Main.inflateMultiple dispatch failed ({} targets)", writes.size());
 			}
 		}
 
@@ -171,9 +284,17 @@ namespace OInf::Runtime
 					auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
 					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 					if (!actor || !vm) return;
+					std::vector<const MorphWrite*> morphWrites;
+					std::vector<const MorphWrite*> nodeWrites;
+					morphWrites.reserve(morphs.size());
+					nodeWrites.reserve(morphs.size());
 					for (const auto& m : morphs) {
-						DispatchWrite(vm, actor, kSLIFModName, m);
+						(m.node ? nodeWrites : morphWrites).push_back(&m);
 					}
+					// One Papyrus call for all BodySlide sliders, plus one only when
+					// this update also contains SLIF node targets.
+					DispatchMorphBatch(vm, actor, morphWrites);
+					DispatchNodeBatch(vm, actor, nodeWrites);
 				});
 			}
 
