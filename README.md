@@ -52,4 +52,3 @@ Native SKSE inflation for **OStim Standalone** & **SLIF NG (Inflation Framework 
 
 - Built with `CommonLibSSE-NG` / `ClibDT` for modern Skyrim SE/AE setups.
 - Thanks to the authors of OStim Standalone, OInflation, SLIF NG, PrismaUI, SKSE Menu Framework, Lacrima, Lactis, and PPA.
-```[cite: 11]
