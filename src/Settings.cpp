@@ -298,6 +298,12 @@ namespace OInf::Config
 		g_dirty = true;
 	}
 
+	WidgetSettings Widget()
+	{
+		std::lock_guard lk(g_mutex);
+		return g_settings.widget;
+	}
+
 	void ReplaceWidget(const WidgetSettings& w)
 	{
 		std::lock_guard lk(g_mutex);

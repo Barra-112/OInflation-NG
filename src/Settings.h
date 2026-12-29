@@ -168,6 +168,7 @@ namespace OInf
 		void     Load(const std::string& path);
 		void     SaveIfDirty();               // call it from time to time (cheap if nothing changed)
 		void     ResetDefaults();
+		WidgetSettings Widget();  // copies only the widget part (cheap)
 		void     ReplaceWidget(const WidgetSettings& w);  // stores only the widget part
 
 		// Picks up edits made to the .ini by hand while the game runs (also keeps the menu and the file in step).

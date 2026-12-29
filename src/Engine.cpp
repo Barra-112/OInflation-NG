@@ -264,6 +264,9 @@ namespace OInf
 				const float from = std::max(st.sent[i], 0.0f);
 				increment = std::max(1.0e-4f, (float)(std::fabs(v - from) / (rampSeconds * 4.0)));
 			}
+			// glide switched off: ask for one single step, or SLIF NG's incremental inflation would rebuild
+			// the body every quarter second until it arrives
+			if (!s.useSlifRamp) increment = 1000.0f;
 			st.sent[i] = v;
 			morphs.push_back({ slot.IsNode() ? slot.Key() : slot.name, slot.IsNode(), ToRow(slot, v), increment });
 		}

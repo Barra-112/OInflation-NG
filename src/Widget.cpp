@@ -128,14 +128,14 @@ namespace OInf::Widget
 			g_last = now;
 			if (!Ready()) return;
 
-			const Settings s = Config::Copy();
-			const auto&    w = s.widget;
+			const auto     w = Config::Widget();  // the full settings are copied only when actors must be read
 			const bool     inGame = Runtime::InGame();
 			const bool     preview = NowMs() < g_previewUntil.load();
 			const bool     blocked = MenusBlockHud(w.hideWithHud);
 
 			const auto pulse = Runtime::GetEngine().OrgasmPulse();
-			if (pulse != g_pulse) {
+			const bool newOrgasm = pulse != g_pulse;
+			if (newOrgasm) {
 				g_pulse = pulse;
 				g_showFor = w.seconds;
 				g_suppressed = false;
@@ -150,7 +150,10 @@ namespace OInf::Widget
 			}
 			if (g_edit && (!inGame || !g_api->HasFocus(g_view))) StopEdit();
 
-			if (inGame) Track(Runtime::GetEngine().Snapshot(Runtime::Now(), s));
+			auto       readActors = []() { Track(Runtime::GetEngine().Snapshot(Runtime::Now(), Config::Copy())); };
+			// while hidden, actors are read only after an ejaculation (or once after loading a save)
+			const bool mustRead = inGame && (newOrgasm || (g_tracked.empty() && Runtime::GetEngine().HasWork()));
+			if (mustRead) readActors();
 
 			bool visible = false;
 			if (inGame && w.enabled && !blocked) {
@@ -158,6 +161,7 @@ namespace OInf::Widget
 				visible = g_forced || (automatic && !g_suppressed);
 			}
 			visible = visible || g_edit || (inGame && preview);
+			if (inGame && visible && !mustRead) readActors();
 
 			if (visible && !g_visible) g_api->Show(g_view);
 			if (!visible && g_visible) g_hideAt = now + std::chrono::milliseconds(static_cast<int>(w.fadeOut * 1000.0f) + 100);
@@ -196,7 +200,7 @@ namespace OInf::Widget
 				if (text == "done") {
 					StopEdit();
 				} else {
-					WidgetSettings w = Config::Copy().widget;
+					WidgetSettings w = Config::Widget();
 					int            percent = 0, parts = 0;
 					if (std::sscanf(text.c_str(), "%f,%f,%f,%f,%d,%d,%d,%d", &w.x, &w.y, &w.scale, &w.opacity, &percent, &parts, &w.style, &w.maxActors) != 8) return;
 					w.percent = percent != 0;
@@ -218,7 +222,7 @@ namespace OInf::Widget
 					if (!button || !button->IsDown() || button->GetDevice() != RE::INPUT_DEVICE::kKeyboard) continue;
 					auto* ui = RE::UI::GetSingleton();
 					if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME)) continue;
-					const auto w = Config::Copy().widget;
+					const auto w = Config::Widget();
 					const int  code = static_cast<int>(button->GetIDCode());
 					if (!w.enabled || code == 0) continue;
 					if (code == w.toggleKey) ToggleVisible();
@@ -245,7 +249,7 @@ namespace OInf::Widget
 
 		g_timer = std::jthread([](std::stop_token stop) {
 			while (!stop.stop_requested()) {
-				std::this_thread::sleep_for(150ms);
+				std::this_thread::sleep_for(250ms);
 				if (g_domReady.load()) QueueUpdate();
 			}
 		});
