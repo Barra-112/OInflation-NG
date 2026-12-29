@@ -366,7 +366,7 @@ namespace OInf::UI
 		{
 			WidgetSettings w = Config::Copy().widget;
 
-			InstalledLine(Widget::Available(), "PrismaUI", "MISSING (needed only for the widget)");
+			InstalledLine(Widget::Available(), "Magelight UI", "MISSING (needed only for the widget)");
 			Checkbox("Show the widget", &w.enabled);
 
 			SeparatorText("When it appears");

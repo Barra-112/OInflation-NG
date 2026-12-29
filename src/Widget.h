@@ -1,8 +1,8 @@
 #pragma once
-// On-screen status widget, drawn by PrismaUI (PrismaUI/views/OInflation/widget.html).
+// On-screen status widget, drawn by Magelight UI (Magelight/OInflation/views/widget/index.html).
 namespace OInf::Widget
 {
-	void Init();           // game data loaded: connect to PrismaUI (does nothing if it is not installed)
+	void Init();           // game data loaded: connect to Magelight UI (does nothing if it is not installed)
 	void Reset();          // new game / load: hide and forget the timers
 	bool Available();
 	void ToggleVisible();  // show / hide

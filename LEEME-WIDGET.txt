@@ -1,17 +1,11 @@
-WIDGET DE OINFLATION-NG
+WIDGET DE OINFLATION-NG (Magelight UI)
 
-1. Descomprime este zip: es el proyecto completo.
-2. Compila con ClibDT como siempre.
-3. En la carpeta de tu mod (la de MO2) deben quedar:
+1. Compila el proyecto con ClibDT.
+2. En la carpeta de tu mod (MO2) deben quedar:
      SKSE\Plugins\OInflationNG.dll
-     PrismaUI\views\OInflation\widget.html     <- copia esta carpeta a mano
-4. Instala el mod PrismaUI (desde Nexus). No necesitas iWant Widgets.
-5. En el juego: SKSE Menu Framework > OInflation > Widget.
-
-CONTROLES
-  F10  mostrar / ocultar
-  F11  modo mover: arrastra con el raton, rueda = tamano
-       botones: % (numeros o palabras), circulo o barra, partes, xN (cuantas tarjetas), opacidad, - + , listo
-       para salir: el boton de listo, Esc, F11 o clic derecho
-  Las teclas se pueden cambiar en el menu.
-  "Move with the mouse" desde el menu: cierra el menu y el modo mover empieza.
+     Magelight\OInflation\views\widget\index.html    <- copia la carpeta "Magelight"
+3. Instala Magelight UI (1.9.2 o mas nuevo). PrismaUI e iWant ya no hacen falta para este widget.
+   Borra de tu mod la carpeta vieja PrismaUI\views\OInflation.
+4. F10 mostrar/ocultar. F11 modo mover (salir: boton de listo, Esc o F11).
+   Opciones: SKSE Menu Framework > OInflation > Widget.
+   Si algo falla, revisa Magelight.log y OInflationNG.log.

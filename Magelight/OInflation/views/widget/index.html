@@ -119,10 +119,10 @@
     w.style.opacity = st.visible ? st.opacity : 0;
   }
   function save() {
-    window.oiEvent && window.oiEvent([st.x.toFixed(2), st.y.toFixed(2), st.scale.toFixed(2), Math.round(st.opacity * 100),
+    window.magelight && window.magelight.send('oiEvent', [st.x.toFixed(2), st.y.toFixed(2), st.scale.toFixed(2), Math.round(st.opacity * 100),
       st.percent ? 1 : 0, st.parts ? 1 : 0, st.style, st.cards].join(','));
   }
-  function done() { drag = null; save(); window.oiEvent && window.oiEvent('done'); }
+  function done() { drag = null; save(); window.magelight && window.magelight.send('oiEvent', 'done'); }
   function resize(d) { st.scale = Math.min(2.5, Math.max(0.5, st.scale + d)); render(); save(); }
 
   window.oiState = function (json) {
