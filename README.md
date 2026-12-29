@@ -22,7 +22,6 @@ Native SKSE inflation for **OStim Standalone** & **SLIF NG (Inflation Framework 
   - A **Remove all OviBody sliders** button that leaves other morphs untouched.
 - **Progressive Deflation & SLIF NG Sync:** Configurable deflation duration starting only after a scene ends, smooth transitions via SLIF NG, and live synchronization with SLIF NG's query API.
 - **Optional Integrations:** Works with **Lacrima**, **Lactis**, and **PPA** (reusing PPA's native fluid check and wash functions without duplicating bulge or penetration effects).
-- **Clean & Hardened:** Legacy bulge effects and the old Debug page removed; save-game deserialization and INI parsing hardened against corrupted or invalid values.
 
 ## 🚀 Installation
 
@@ -42,9 +41,8 @@ Native SKSE inflation for **OStim Standalone** & **SLIF NG (Inflation Framework 
 
 *Optional integrations & widget:* **PrismaUI** (required for the interactive widget), **Lacrima**, **Lactis**, **PPA**.
 
-## 🔗 Source Code & Presets
+## 🔗 Presets
 
-- **Source Code:** https://github.com/Barra-112/OInflation-NG
 - **CBBE 3BA Morphs:** https://pastebin.com/KcsR3dX8
 - **Himbo Morphs:** https://pastebin.com/2k4PSjdJ
 
